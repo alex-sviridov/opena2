@@ -316,6 +316,8 @@ class CampaignGame:
             h.update(repr((e.number, e.server_id, e.net_id) + ((s.skills, s.xp, s.hp_max, s.mana_max, s.name,
                                                                [(i.code, i.count, i.mods) for i in s.equipment if i is not None],
                                                                [(i.code, i.count, i.mods) for i in s.pack]) if s is not None else ())).encode())
+            if s is not None and getattr(s, "effects", ()):
+                h.update(repr([x.dump() for x in s.effects]).encode())
         return h.hexdigest()
 
 

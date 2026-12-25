@@ -38,7 +38,6 @@ from both places when answered).
 
 - [Triggers](engine/triggers.md#open-questions): (the owner race of the `Var(0x301)` readers: answered, all human scene; the shop's `window+0x160` and `Var(0x302)` are answered in [town-shop](engine/town-shop.md)); (the hire price: none, answered). Instants 29 / 30 stay documented no-ops (the effect system exists now: [effects](engine/effects.md)).
 
-- Shop windows ([town-shop 8 / 11](engine/town-shop.md#11-third-rea-round-2026-11-16)): the timed effects of a potion dropped on the doll (not modelled).
 
 ## Movement and orders
 

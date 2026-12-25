@@ -28,8 +28,9 @@ variables, 11.5 = what L1 needed), [saves 4](../formats/saves.md#4-carry-over-be
 
 `RosterEntry(number, server_id, human, net_id, state, spec)`: `number` = `+0x14c`, `state` = a deep copy of the unit's carried fields (`party.CARRY`: template,
 attributes, skills, XP pools, best school, spell book, name, equipment, pack, pack index, carried items, bonus caches, kill list, hero number), `spec` = the creation
-arguments of a hero that never stood in a world. HP and mana are not stored: the next placement sets them to the maxima (step 6); effects, orders, targets,
-the death flag do not exist in the state. `Unit.hero_no` (new field, not dumped) = the number a recruit / hire wrote (monsters have no reduced id).
+arguments of a hero that never stood in a world. HP and mana are not stored: the next placement sets them to the maxima (step 6); orders, targets,
+the death flag do not exist in the state. `state.effects` is empty after a mission and holds only the timed effects of potions used in a shop
+([town-shop 11.1](town-shop.md#11-third-rea-round-2026-11-16)); `party.restore` applies them to the placed unit. `Unit.hero_no` (new field, not dumped) = the number a recruit / hire wrote (monsters have no reduced id).
 
 ## 2. DECISIONs
 

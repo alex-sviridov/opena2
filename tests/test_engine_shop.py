@@ -593,3 +593,67 @@ def test_cell_background_rule_of_the_exe():
         assert st.cell_back(None, True) == "backinvg"
     finally:
         UP.item_flags, SH.price_of = orig
+
+
+# -- timed potions used on the doll (town-shop 11.1) ------------------------------------------------------------------------------------------------
+
+def carried_hero(**kw):
+    """A hero in a synthetic world, his carried state, and the table of the gear helpers with three timed potions."""
+    import gear_helpers as GH
+    from allods2.formats import itemdefs as I
+    from engine import party as PT
+    w, u = GH.world_with_hero(**kw)
+    t = GH.table()
+    defs = list(t.defs)
+    for i, text in ((0x20, "absorbtion=+50: duration 30"), (0x21, "healthRegeneration=100: duration 60"), (0x22, "healthRegeneration=250: duration 20")):
+        defs.append(I.ItemDef(I.SPECIAL, 14, i, "Potion %x" % i, 10, 1, {"price": 10, "weight": 1}, flag=1, effects_text=text))
+    t = I.ItemTable(defs, [("Common", GH.COMMON)], [("None", GH.COMMON)] * 16, t.stats, [("Fire Arrow", 10, 10)])
+    w.item_table = t
+    return w, u, t, PT.capture(u)
+
+
+def drink(table, st, index):
+    shop = P.ShopState.__new__(P.ShopState)
+    shop.table = table
+    assert shop._put(st, S.Item(14 << 8 | index, 1, 10), 0) is None
+
+
+def test_a_timed_potion_used_in_the_shop_acts_from_the_start_of_the_next_mission():
+    """`unit+0x20` is emptied at the end of a mission (`0x4ec159`), not at the placement, and nothing ticks in a town (`0x4f08cc`)."""
+    from engine import party as PT
+    w, u, t, st = carried_hero()
+    assert st.effects == ()
+    drink(t, st, 0x20)
+    (e,) = st.effects
+    assert (e.id, e.kind, e.flags, e.value) == (0, 16, 1, 50) and e.ticks > 0
+    PT.restore(w, u, st)
+    assert u.fx.absorb == 50 and [x.dump() for x in u.effects] == [e.dump()] and u.effects[0] is not e and u.effect_mask == 1
+    assert (u.hp, u.mana) == (u.hp_max, u.mana_max)
+    assert PT.capture(u).effects == ()                                # the end of that mission drops it
+
+
+def test_two_timed_potions_merge_into_the_first_ones_effect():
+    """`FUN_0051ce12`: all potions have the id 0, so the second one only raises the value and the time (quirk: a different kind is lost)."""
+    from engine import party as PT
+    w, u, t, st = carried_hero()
+    drink(t, st, 0x21)
+    long = st.effects[0].ticks
+    drink(t, st, 0x22)
+    (e,) = st.effects
+    assert (e.kind, e.value, e.ticks) == (8, 250, long)
+    drink(t, st, 0x20)
+    assert [(x.kind, x.value, x.ticks) for x in st.effects] == [(8, 250, long)]
+    PT.restore(w, u, st)
+    assert u.fx.hp_regen == 250 and u.fx.absorb == 0
+
+
+def test_the_hero_sheet_shows_the_potion_at_once():
+    """The server applies the effect during the `0x22` message, so the sheet built from the carried state has it (absorption + 50)."""
+    from engine import party as PT
+    from engine.sim.combat import combat_stats
+    w, u, t, st = carried_hero()
+    plain = combat_stats(w, u).block.absorb
+    drink(t, st, 0x20)
+    shim = SimpleNamespace(item_table=t, spell_table=None, players={}, units={}, tick=0)          # the world of `inn.hero_unit`
+    PT.restore(shim, u, st)
+    assert combat_stats(shim, u).block.absorb == plain + 50

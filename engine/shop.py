@@ -26,8 +26,10 @@ from allods2.formats import saves as S
 
 from engine import inn as I
 from engine.sim import campaign as C
+from engine.sim import effects as fx
 from engine.sim import gear
 from engine.ui import pack as UP
+from engine.world import Effect as FxEffect
 
 KIND_EQUIP, KIND_PACK, KIND_TABLE, KIND_SHELF = 1, 2, 4, 5
 SHELVES = 4
@@ -460,7 +462,8 @@ class ShopState:
 
     def _put(self, st, item, index):
         """`FUN_00512573` on a carried state: the replaced / refused object comes back, a special item is used up.  The permanent effects of a use are applied (attributes 2..5, a book's
-        spell); a heal needs no world (HP / mana are at their maxima between missions, INFERRED), the timed effects need the effect system and are lost (DECISION: not modelled)."""
+        spell); a heal needs no world (HP / mana are at their maxima between missions, INFERRED); a timed effect joins the hero's effect list (`FUN_0051ce12`) and
+        works from the start of the next mission."""
         shim = SimpleNamespace(item_table=self.table)
         st.pack_index = index
         r = gear.resolve(self.table, item)
@@ -474,6 +477,8 @@ class ShopState:
                     st.stats = replace(st.stats, fields=fields)
                 elif e.kind == gear.K_TEACH and (st.spellbook is not None or gear.is_mage(st)):
                     st.spellbook = (st.spellbook or 0) | (1 << e.value)
+                elif (e.mode or 0) & (fx.F_DURATION | fx.F_CONTINUOUS):
+                    st.effects = fx.add_carried(getattr(st, "effects", ()), FxEffect(0, e.kind, e.mode, e.value, e.time))
             return None
         return gear.put(shim, st, item)
 

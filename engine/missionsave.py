@@ -354,11 +354,8 @@ def _item_obj(it, table, holder, out):
 
 
 def _effect_objs(effects, out, holder):
-    objs = []
-    for e in effects:
-        base = SS.Base(bytes(12), 0, _s(e.id), 0, 0, 0, 0, out.ptr(), holder)
-        objs.append(SS.Effect(base, e.kind & 0xFF, e.flags & 0xFF, (e.value & 0xFFFF) | ((e.ticks & 0xFFFF) << 16), _s(e.id)))
-    return objs
+    from engine import savegame
+    return [savegame.effect_object(e, holder, out.ptr) for e in effects]
 
 
 def _mode(u):
@@ -848,7 +845,7 @@ def unit_from_object(world, su, assets, owner, by_index, uid_of_ptr):
         u.carried = tuple(i.code & 0xFFFF for i in items)
         if any(i.mods for i in items):
             u.carried_mods = tuple(tuple(i.mods) for i in items)
-    u.effects = [W.Effect(_signed16(e.tag) & 0xFFFF, e.kind, e.flags, _signed16(e.value & 0xFFFF), e.value >> 16) for e in su.effects]
+    u.effects = [savegame.stored_effect(e) for e in su.effects]
     u.hp_max = _signed16(su.words[9])
     return u
 

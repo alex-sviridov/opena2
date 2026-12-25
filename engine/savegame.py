@@ -28,11 +28,16 @@ from engine import campaign as CG
 from engine import party as PT
 from engine.sim import campaign as C
 from engine.sim import gear
+from engine.world import Effect
 
 MERC_TYPES = range(0x21, 0x40)         # unit type `+0xe` of the heroes the carry-over keeps (FUN_004ebd5f step 6)
 PTR_BASE, PTR_STEP = 0x00A00000, 0x40  # the raw pointer keys (any unique non-zero values, saves.md 6.4)
 MOVER_FACE = 0x40                       # facing bytes of a unit standing in town (the map load draws 0x40 + rand(128); INFERRED irrelevant)
 BRAIN_WIMPY, BRAIN_WITHDRAW, BRAIN_AUTO = 0x44, 0x40, 0x78      # brain offsets of the retreat thresholds and the auto spell (unit-struct 8)
+
+# the bonus words (offsets in the `+0xd4` block) of the kinds the timed potions have: absorption `+0x100`, HP / mana regeneration `+0xde` / `+0xe2`
+EFFECT_WORDS = {16: 0x2C, 8: 0x0A, 11: 0x0E}
+K_MANA_REGEN = 11
 
 K_CAST, K_MINMAX = S.K_CAST_SPELL, S.K_MINMAX
 
@@ -95,6 +100,18 @@ def stored_item(obj):
     return S.Item(obj.code, obj.count, obj.base.d1c, mods, bool(obj.base.d08))
 
 
+def effect_object(e, holder, ptr):
+    """The stream Effect of an applied `world.Effect` (the unit's list `+0x20`): `+0x40` value and `+0x42` ticks share the u32, the tag is the id `+0xc`."""
+    n = (e.id & 0xFFFF) - ((e.id & 0x8000) << 1)
+    return SS.Effect(SS.Base(bytes(12), 0, n, 0, 0, 0, 0, ptr(), holder), e.kind & 0xFF, e.flags & 0xFF, (e.value & 0xFFFF) | ((e.ticks & 0xFFFF) << 16), n)
+
+
+def stored_effect(obj):
+    """The `world.Effect` of a stream Effect in a unit's list."""
+    v = obj.value & 0xFFFF
+    return Effect(obj.tag & 0xFFFF, obj.kind, obj.flags, v - ((v & 0x8000) << 1), obj.value >> 16)
+
+
 # --- heroes ---------------------------------------------------------------------------------------------------------------------------------
 
 def scratch_world(game):
@@ -151,6 +168,7 @@ def hero_unit(game, entry, state, table, owner_ptr, ptr):
     # items: one object per Item (the weapon / second-hand slots are the same objects as `+0x74` / `+0x78`)
     slots = [item_object(it, table, unit_ptr, ptr) for it in (list(state.equipment) + [None] * SS.SLOTS)[:SS.SLOTS]]
     pack_items = [item_object(it, table, unit_ptr, ptr) for it in state.pack]
+    effects = [effect_object(e, unit_ptr, ptr) for e in getattr(state, "effects", ())]
     spells = SS.Spellbook.from_mask(state.spellbook or 0, 0) if state.spellbook is not None or mage else None
     # raw blocks
     a6 = struct.pack("<h6h", 0, *[skills[k] + sk_bonus[k] for k in range(6)]).ljust(0x18, b"\0")
@@ -161,6 +179,10 @@ def hero_unit(game, entry, state, table, owner_ptr, ptr):
     d4[0:4] = bytes(min(255, max(0, v)) for v in bonus)
     for k in range(6):
         struct.pack_into("<h", d4, 0x14 + 2 * k, sk_bonus[k])
+    for e in getattr(state, "effects", ()):             # an applied effect is in its bonus word too: the undo at its end takes it off again
+        off = EFFECT_WORDS.get(e.kind)
+        if off is not None and (mage or e.kind != K_MANA_REGEN):       # kind 11 acts on a mage only
+            struct.pack_into("<h", d4, off, struct.unpack_from("<h", d4, off)[0] + e.value)
     mover = bytearray(0xB4)
     mover[0] = mover[1] = MOVER_FACE
     mover[5], mover[8], mover[9], mover[0xA] = 0x41, 5, 0xFF, speed & 0xFF
@@ -174,7 +196,7 @@ def hero_unit(game, entry, state, table, owner_ptr, ptr):
     u = SS.Unit(
         base=SS.Base(SS.raw12(SS.VT_HUMANOID if human else SS.VT_UNIT, entry.net_id, 0), entry.net_id, tpl.index if tpl is not None else 0, state.type_id,
                      0, 0, 0, unit_ptr, owner_ptr),
-        blk_a6=a6, blk_114=bytes(b114), blk_d4=bytes(d4), mover=bytes(mover), brain=bytes(brain),
+        effects=effects, blk_a6=a6, blk_114=bytes(b114), blk_d4=bytes(d4), mover=bytes(mover), brain=bytes(brain),
         b49=max(1, tpl.get("token_size", 1)) if tpl is not None else 1, b4a=state.move_type & 0xFF, b4b=(state.face & 0x7F) | gender,
         b4c=(2 if spells is not None else 0) | (4 if mage else 0),
         weapon=slots[0], second=slots[1],
@@ -214,7 +236,8 @@ def hero_entry(u, types):
         name="" if u.name == tpl.name else u.name, equipment=equipment, pack=pack, pack_index=u.pack.d1c if u.pack is not None else 0x7FFF,
         carried=(), carried_mods=(), skill_bonus=tuple(sk_bonus) if any(sk_bonus) else (), attr_bonus=bonus_attr if any(bonus_attr) else (),
         gear_speed=u.words[4], kill_list=[], speed_mod=0, auto_spell=u.brain[BRAIN_AUTO],
-        wimpy_hp=wimpy if (wimpy or withdraw) else None, withdraw_hp=withdraw if (wimpy or withdraw) else None, hero_no=u.number)
+        wimpy_hp=wimpy if (wimpy or withdraw) else None, withdraw_hp=withdraw if (wimpy or withdraw) else None, hero_no=u.number,
+        effects=tuple(stored_effect(e) for e in u.effects))
     gear.sync_carried(st)
     return PT.RosterEntry(u.number, tpl.server_id, human, u.base.id, st)
 

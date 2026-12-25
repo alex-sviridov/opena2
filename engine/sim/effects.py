@@ -166,6 +166,24 @@ def _mirror_remove(u, e):
         u.curse = None
 
 
+def merge(e, t):
+    """The merge of `FUN_0051ce12` (`0x51cfec`-`0x51d056`): the listed effect `e` takes the larger value and the longer time of `t`, its kind stays."""
+    e.value = max(s16(e.value), s16(t.value))
+    e.ticks = max(e.ticks, t.ticks)
+
+
+def add_carried(effects, t):
+    """`apply` of a timed potion effect on a hero between two missions: the new effect list.  Nothing counts down there (the server step `FUN_004f08c0`
+    returns at once while the running flag `+0x94` is 0); `party.restore` puts the list on the placed unit."""
+    out = [e.copy() for e in effects]
+    e = next((e for e in out if e.id == t.id), None)
+    if e is None:
+        out.append(t.copy())
+    else:
+        merge(e, t)
+    return tuple(out)
+
+
 def apply(world, u, t):
     """`FUN_0051ce12(unit)` with template `t` (effects.md 4)."""
     if timed(t) and t.id in (BLESS, CURSE):
@@ -189,8 +207,7 @@ def apply(world, u, t):
         _mirror_add(u, c)
     else:                                               # merge: the larger value (signed) and the longer time (u16), never a stack
         _undo(world, u, e)
-        e.value = max(s16(e.value), s16(t.value))
-        e.ticks = max(e.ticks, t.ticks)
+        merge(e, t)
         if e.id != POISON:
             _pulse(world, u, e)
         _mirror_add(u, e)

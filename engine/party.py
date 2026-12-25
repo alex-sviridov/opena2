@@ -193,13 +193,14 @@ def _dup(v):
 
 
 def capture(u):
-    """The carried state of a unit: a deep copy of the `CARRY` fields (HP / mana are not part of it: the carry-over sets them to the maxima)."""
-    return SimpleNamespace(**{k: _dup(getattr(u, k)) for k in CARRY})
+    """The carried state of a unit: a deep copy of the `CARRY` fields (HP / mana are not part of it: the carry-over sets them to the maxima).
+    `effects` starts empty (`FUN_004ebd5f` `0x4ec159` empties the list at the end of a mission); a potion used in the shop fills it (`ShopState._put`)."""
+    return SimpleNamespace(effects=(), **{k: _dup(getattr(u, k)) for k in CARRY})
 
 
 def restore(world, u, state):
-    """Put a carried state on a freshly created unit of the same template; HP and mana at the maxima (FUN_004ebd5f step 6), effects, orders and targets
-    clear as the new unit has them."""
+    """Put a carried state on a freshly created unit of the same template; HP and mana at the maxima (FUN_004ebd5f step 6), orders and targets
+    clear as the new unit has them.  The timed effects of the potions used in the shop act on (the placement `FUN_004f2c83` does not touch `unit+0x20`)."""
     for k in CARRY:
         setattr(u, k, _dup(getattr(state, k)))
     u.combat = None
@@ -207,6 +208,9 @@ def restore(world, u, state):
         from .sim import gear
         gear.recompute(world, u)
     u.hp, u.mana = u.hp_max, u.mana_max
+    for e in getattr(state, "effects", ()):
+        from .sim import effects as fx
+        fx.apply(world, u, e)
 
 
 def apply_spec(world, u, spec):

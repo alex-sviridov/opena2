@@ -269,6 +269,23 @@ def test_hero_entry_inverts_hero_unit_for_bonuses_pack_and_book():
     assert back.stats.fields["body"] == s.stats.fields["body"] and back.name == s.name
 
 
+def test_a_timed_potion_used_in_the_shop_is_in_the_town_save():
+    """The unit's Effect list (`+0x20`) and the effect's bonus word (`+0xde`), so the undo at its end leaves 0."""
+    from engine.world import Effect
+    g = new_game()
+    e = g.roster[0]
+    e.state = SG.hero_state(g, e)
+    e.state.equipment = (S.Item(0x101, 1),) + (None,) * 11
+    before = g.state_hash()
+    e.state.effects = (Effect(0, 8, 1, 250, 1920),)
+    assert g.state_hash() != before
+    u = SG.hero_unit(g, e, e.state, None, 1, lambda c=iter(range(0x100, 0x9999, 0x10)): next(c))
+    (o,) = u.effects
+    assert (o.tag, o.kind, o.flags, o.value) == (0, 8, 1, 250 | 1920 << 16) and struct.unpack_from("<h", u.blk_d4, 0x0A) == (250,)
+    g2 = CG.CampaignGame.from_save(g.to_save().pack(), assets=FakeAssets())
+    assert g2.roster[0].state.effects == e.state.effects
+
+
 # --- the campaign at several chapters (needs the install) -----------------------------------------------------------------------------------
 
 def chain(through, hero="MF"):
