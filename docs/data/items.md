@@ -123,7 +123,7 @@ Hero window, drop of the dragged item on a slot (`FUN_004b028d`, CONFIRMED). The
 - `FUN_0046a9c2` allows it iff (bit 2 and the hero is not a mage) or (bit 4 and the hero is a mage); hero `+0x1b8` bit 2 =
   mage. Rings and amulets (`suitable_for` 3) fit both.
 - blocked for slots 0 and 1 while the hero state `+0x78` is 3, 7 or 8; blocked when the item is named `Quest Treasure`
-  (`FUN_00439d63`, string `0x5f0424`); a quest item with neither bit (`flags & 6 == 0`, code `0xe4d`) sends message `0x463`.
+  (`FUN_00439d63`, string `0x5f0424`); a quest item with neither bit (`flags & 6 == 0`, code `0xe4d`) sends message `0x463` (the Quest Documents window, [ui-layout 11.14](../engine/ui-layout.md#1114-quest-documents-window-0x4ba)).
 - a book (teachSpell entry `0x2a` of the item, `FUN_004b10b0`) is refused for a non-mage hero and when the hero's learned
   spell mask (`+0x1c`) already has the spell bit.
 No skill, Body or level test exists in any of them. The server side of a hero-window equip is message `0x22` (§12, §15): it calls `FUN_00512573`, so the
@@ -534,7 +534,7 @@ Not a drop test: `FUN_0046a9c2(item)` on a client unit returns 1 (**"suits the u
 (not a mage), or the item has bit 4 (mage) and the unit is a mage; else 0 (`engine.ui.pack.usable_by`). Its two callers are the info panel's carried-item release (`0x4b037f`, `0x4b1c56`):
 the dragged item is only accepted on a unit it suits (the server repeats the test in `FUN_00512573`, §15, so the engine needs nothing more). The same
 release posts message `0x463` (to the client object `FUN_0041e3f0`) when the carried item has flags `& 6 == 0` and code `0xe4d` (**Quest Documents**, used
-only by map 10): the game window handles it in a mission (`0x48784e` -> `FUN_0048b1f9`: client mode `|= 0x4000`, which freezes the simulation like a modal window, and window `0x4ba` is shown); what that window says is not researched (map 10 only).
+only by map 10): the game window handles it in a mission (`0x48784e` -> `FUN_0048b1f9`: client mode `|= 0x4000`, which freezes the simulation like a modal window, and window `0x4ba` is shown); the window: [ui-layout 11.14](../engine/ui-layout.md#1114-quest-documents-window-0x4ba).
 
 ## Open questions
 

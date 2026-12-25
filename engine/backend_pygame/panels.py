@@ -8,8 +8,9 @@ from allods2.formats import itemdefs as idefs
 from allods2.graphics import Canvas, SpriteFile, paperdoll
 from allods2.graphics.bmp import load_bmp
 
-from engine.ui import bar, book as book_mod, info, justify, pack as pack_mod, story, tooltip
+from engine.ui import bar, book as book_mod, documents, info, justify, pack as pack_mod, story, tooltip
 from engine.ui.widgets import INFO_BUTTONS, cell_rect
+from engine.worldmap import TITLE_GRADIENT
 
 from .text import draw_text, draw_text_exact, game_font, measure
 
@@ -290,8 +291,8 @@ class Panels:
 
     @staticmethod
     def veil(window, rect, level):
-        """`FUN_004565cd(rect, level)`: every pixel keeps (16 - level) / 16 of its 5/6/5-bit channel values plus `(level * 16 - 1) >> (8 - bits)` (INFERRED: the darken table is
-        the same `(16 - level) / 16` as `FUN_004564df`, level 3 = 13/16)."""
+        """`FUN_004565cd(rect, level)`: every pixel keeps (16 - level) / 16 of its 5/6/5-bit channel values plus `(level * 16 - 1) >> (8 - bits)`; the darken table is
+        built by `0x45225b` (shared with `FUN_004564df`)."""
         clip = pygame.Rect(rect.x, rect.y, rect.w, rect.h).clip(window.get_rect())
         if clip.w <= 0 or clip.h <= 0:
             return
@@ -376,10 +377,11 @@ class Panels:
             self.draw_story_picture(window, d, ui, info_picture)
         tr = d.text_rect
         if d.lines:
+            first = justify.first_lines(d.joined)
             for i, line in enumerate(d.lines):
                 x, flags = (tr.x + tr.w // 2, 2) if d.align == "center" else (tr.x, 0)
-                if d.align != "center" and i < len(d.joined) and d.joined[i]:          # not the last line of its paragraph: spread over the width (`FUN_0045da67`)
-                    for word, wx in justify.spread(line.rstrip(b"\r" if isinstance(line, bytes) else "\r"), tr.x, tr.w, lambda t: measure(t, 1)):
+                if d.align != "center" and i < len(d.joined):          # the text widget: first-line indent, joined lines spread over the width (`FUN_0045e01d`)
+                    for word, wx in justify.line_words(line, tr.x, tr.w, lambda t: measure(t, 1), first[i], d.joined[i], justify.font_indent(game_font(1))):
                         draw_text_exact(window, word, wx, tr.y + i * d.pitch, d.table, flags, 1, off=1)
                     continue
                 draw_text_exact(window, line, x, tr.y + i * d.pitch, d.table, flags, 1, off=1)
@@ -388,6 +390,24 @@ class Panels:
         for i, b in enumerate(d.buttons):
             over = mouse is not None and b.rect.contains(*mouse)
             self.draw_button(window, b, over, bool(pressed and pressed[0] is d and pressed[1] == i and over))
+
+    def draw_documents(self, window, d):
+        """The Quest Documents window (11.14, `0x4ab033`): a black screen, the sheet, the arrows, OK and the page in font4, brown, without a shadow."""
+        window.fill((0, 0, 0))
+        f = d.frame
+        sheet = self.opaque(documents.SHEET)
+        if sheet is not None:
+            window.blit(sheet, (f.x, f.y))
+        for name, state in d.images.items():
+            surf = self.opaque(documents.IMAGES[name][state])
+            if surf is not None:
+                r = d.control_rect(name)
+                window.blit(surf, (r.x, r.y))
+        px, py, pw, _ = documents.PAGE
+        n = documents.FONT
+        for i, (line, first, joined) in enumerate(d.page_lines()):
+            for word, wx in justify.line_words(line, f.x + px, pw, lambda t: measure(t, n), first, joined, justify.font_indent(game_font(n))):
+                draw_text_exact(window, word, wx, f.y + py + i * documents.PITCH, TITLE_GRADIENT, 0, n, off=0)
 
     def draw_story_picture(self, window, d, ui, info_picture):
         """The speaker picture (`FUN_0041d48d`, 11.5): an 88x108 surface (black: INFERRED) at the widget's origin with the crop of the unit's 160x240 portrait placed at (8, 7);
@@ -438,4 +458,7 @@ class Panels:
 
     def draw_dialogs(self, window, ui, mouse, info_picture=None):
         for d in ui.modals.stack:
+            if d.kind == "documents":
+                self.draw_documents(window, d)
+                continue
             self.draw_dialog(window, d, mouse, ui.pressed, ui, info_picture)

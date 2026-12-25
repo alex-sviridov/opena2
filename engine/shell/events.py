@@ -25,10 +25,12 @@ class Release:
 
 @dataclass(frozen=True)
 class Key:
-    """`name`: 'escape', 'return', 'tab', 'left', 'right', 'up', 'down', a lower-case letter or digit; `ctrl` for Ctrl+key."""
+    """`name`: 'escape', 'return', 'tab', 'left', 'right', 'up', 'down', 'pageup', 'pagedown', 'home', 'end', 'backspace', 'delete', a lower-case letter or digit; `ctrl` for
+    Ctrl+key, `shift` for Shift+key."""
     name: str
     ctrl: bool = False
     char: str = ""                  # the typed character (text input: the name field), "" for a key without one
+    shift: bool = False
 
 
 @dataclass(frozen=True)

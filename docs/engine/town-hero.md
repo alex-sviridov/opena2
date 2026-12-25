@@ -41,7 +41,7 @@ Single player only (`client+0x5d8 == 2`). Names of fields are ours; offsets and 
 | `+0xf8`, `+0xfc`, `+0x100` | the three shops (`0x4b6bb2`, `0x4bde01`, `0x4c0017`) | `FUN_0041a311` (**clears bit 2**, `0x41a371`), `FUN_004167c2`, and `FUN_004924cd` unless `+0x5d8 == 2`; **no bit written here** | `0x48aea8` -> `0x48b014` `|= 2` and `0x41a2fb` `|= 2` |
 | `+0x138` | chat line `0x43b9d7` | none (message `0x445` = send) | |
 | `+0x134` | splash / logo (`0x4c9cb0`) | `&= ~0x100` | `0x48bf94` |
-| `+0x3c4` | quest-document window (`0x4aa1f1`, id `0x4ba`) | `&= ~0x4000` | `0x48b284` |
+| `+0x3c4` | quest-document window (`0x4aa1f1`, id `0x4ba`, [ui-layout 11.14](ui-layout.md#1114-quest-documents-window-0x4ba)) | `&= ~0x4000` | `0x48b284` |
 | `+0x11c` | `0x45b695` (mission-complete / text) | `&= ~0x1000`, posts `0x421` | `0x48b1d8` |
 | `+0xf4` | main menu (`0x4a71d6`) | `&= ~0x80` | `0x48b705` |
 | `+0x110`, `+0x114`, `+0x118` | town scenes (`0x4ca23c`, `0x4ce2b9`, `0x4d09ee`) | **none** (a scene is not a bit: in a scene the mask is 0) | `0x48bbc0` |

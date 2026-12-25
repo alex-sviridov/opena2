@@ -36,6 +36,16 @@ class Fill:
 
 
 @dataclass(frozen=True)
+class Shade:
+    """Darkens what is already drawn in the rectangle (`0x4564df`): `dst * (16 - level) / 16`."""
+    x: int
+    y: int
+    w: int
+    h: int
+    level: int
+
+
+@dataclass(frozen=True)
 class Tooltip:
     """The shared tooltip box (ui-layout 11.6b, `FUN_00427999`): `lines` in the box (x, y)-(right, bottom) (the exe's RECT), painted by the in-game tooltip painter; the caller emits it last."""
     lines: tuple

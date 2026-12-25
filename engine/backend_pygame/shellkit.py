@@ -5,7 +5,7 @@ import numpy as np
 import pygame
 
 from allods2.graphics import SpriteFile
-from engine.shell import Button, Fill, Frame, Image, Key, Move, Portrait, Press, Release, Sprite, Text, Tooltip, Video, Wheel
+from engine.shell import Button, Fill, Frame, Image, Key, Move, Portrait, Press, Release, Shade, Sprite, Text, Tooltip, Video, Wheel
 from engine.ui.layout import Rect
 from engine.ui.modal import DButton
 
@@ -15,7 +15,8 @@ from .text import draw_text_exact
 
 KEY_NAMES = {pygame.K_ESCAPE: "escape", pygame.K_RETURN: "return", pygame.K_KP_ENTER: "return", pygame.K_TAB: "tab",
              pygame.K_LEFT: "left", pygame.K_RIGHT: "right", pygame.K_UP: "up", pygame.K_DOWN: "down", pygame.K_SPACE: "space",
-             pygame.K_BACKSPACE: "backspace", pygame.K_PAGEUP: "pageup", pygame.K_PAGEDOWN: "pagedown"}
+             pygame.K_BACKSPACE: "backspace", pygame.K_PAGEUP: "pageup", pygame.K_PAGEDOWN: "pagedown",
+             pygame.K_HOME: "home", pygame.K_END: "end", pygame.K_DELETE: "delete"}
 
 
 def key_event(ev):
@@ -24,7 +25,7 @@ def key_event(ev):
     char = getattr(ev, "unicode", "") or ""
     if char and (ord(char[0]) < 32 or ord(char[0]) == 127):
         char = ""
-    return Key(name, bool(ev.mod & pygame.KMOD_CTRL), char[:1]) if (name or char) else None
+    return Key(name, bool(ev.mod & pygame.KMOD_CTRL), char[:1], bool(ev.mod & pygame.KMOD_SHIFT)) if (name or char) else None
 
 
 def to_shell_event(ev):
@@ -114,6 +115,10 @@ def render_scene(surface, scene, painter, clear=True):
                 surface.blit(img, (op.x, op.y))
         elif isinstance(op, Fill):
             surface.fill(op.rgb, (op.x, op.y, op.w, op.h))
+        elif isinstance(op, Shade):
+            veil = pygame.Surface((op.w, op.h), pygame.SRCALPHA)
+            veil.fill((0, 0, 0, op.level * 16))                                     # black at `level / 16`
+            surface.blit(veil, (op.x, op.y))
         elif isinstance(op, Text):
             draw_text_exact(surface, op.text, op.x, op.y, op.table, op.flags, op.font, op.shadow)
         elif isinstance(op, Frame):

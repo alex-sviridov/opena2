@@ -5,11 +5,10 @@ for the rows past the gap (`ROW_IS_CODE`; the original's behaviour is kept)."""
 
 from engine import cutscene as C
 
-from .dialog import SHADOW
 from .events import Key, Move, Press, Release, Wheel
 from .options import UI_SOUND
-from .saveload import FONT, LISTED, ROW, Fonts, SlotList, Texts, in_rect
-from .scene import Button, Fill, Frame, Image, Scene, Text
+from .saveload import FONT, Focus, Fonts, SlotList, Texts, in_rect, list_key, list_ops
+from .scene import Button, Frame, Image, Scene, Text
 from .screen import Screen
 
 SIZE = (392, 360)                           # the snapped size of the constructor rect (100, 0x1e, 0x21c, 0x1c2) (ui-layout 11.4)
@@ -22,7 +21,7 @@ def rows_of(mask, titles):
     return [(n, titles[n] if n < len(titles) else "") for n in range(32) if (mask >> n) & 1]
 
 
-class CutList(Screen):
+class CutList(Focus, Screen):
     name = "cutlist"
     music = None
 
@@ -35,6 +34,8 @@ class CutList(Screen):
         self.list = SlotList((LEFT, 0x44, w - 2 * LEFT - 0x18, h - 0x70 - 0x44), [t for _, t in self.rows])
         self.list.set_rows([t for _, t in self.rows], getattr(sh, "cut_selected", 0))           # the global `DAT_00622820`: row 0 at first, then the last Ok
         self.hot = self.pressed = None
+        self.dragging = False
+        self.focus = "list"
 
     # -- geometry (relative to the dialog) -----------------------------------------------------------------------------------------
     def button_rects(self):
@@ -43,6 +44,11 @@ class CutList(Screen):
 
     def abs(self, r):
         return (self.fx + r[0], self.fy + r[1], r[2], r[3])
+
+    links = {(0, "right"): 1, (1, "left"): 0}               # the only link of the text window's case 1 (`0x443a07`)
+
+    def focus_children(self):
+        return [("list", self.abs(self.list.rect), True)] + [(i, self.abs(r), True) for i, r in enumerate(self.button_rects())]
 
     def _button_at(self, x, y):
         for i, r in enumerate(self.button_rects()):
@@ -62,16 +68,19 @@ class CutList(Screen):
     def event(self, ev):
         if isinstance(ev, Move):
             self.hot = self._button_at(ev.x, ev.y)
+            self.focus_move(ev.x, ev.y)
+            if self.dragging:
+                self._press_list(ev)
         elif isinstance(ev, Press) and ev.button == 1:
             self.hot = self.pressed = self._button_at(ev.x, ev.y)
+            self.focus_move(ev.x, ev.y)
             if self.pressed is not None:
                 self.shell.play(UI_SOUND)
-            row = self.list.row_at(ev.x - self.fx, ev.y - self.fy)
-            if row is not None:
-                self.list.sel = row
+            self.dragging = self.pressed is None
+            self._press_list(ev)                                # a double click only selects (`0x444` has no case here)
         elif isinstance(ev, Release) and ev.button == 1:
             hit, down, self.pressed = self._button_at(ev.x, ev.y), self.pressed, None
-            self.hot = hit
+            self.hot, self.dragging = hit, False
             if hit is not None and hit == down:
                 return self._ok() if hit == 0 else "menu"
         elif isinstance(ev, Wheel):                             # DECISION: the exe has no wheel code (no `0x20a` anywhere); kept as a modern convenience
@@ -80,13 +89,15 @@ class CutList(Screen):
             if ev.name == "escape":
                 return "menu"                                   # `0x446`
             if ev.name == "return":
-                return self._ok()
-            if ev.name in ("up", "down") and self.rows:
-                self.list.sel = max(0, min(self.list.sel + (1 if ev.name == "down" else -1), len(self.rows) - 1))
-                self.list.show()
-            elif ev.name in ("pageup", "pagedown") and self.rows:      # list slot `0x4d8fdb`: PageUp / PageDown / Up / Down only; Home / End / Left / Right do nothing
-                (self.list.page_up if ev.name == "pageup" else self.list.page_down)()
+                return "menu" if self.focus == 1 else self._ok()          # Cancel focused: Enter presses it (`0x4d5f0f`)
+            if self.focus != "list" or not list_key(self.list, ev.name):
+                self.focus_key(ev)
         return None
+
+    def _press_list(self, ev):
+        row = self.list.row_at(ev.x - self.fx, ev.y - self.fy)
+        if row is not None:
+            self.list.sel = row
 
     # -- drawing -------------------------------------------------------------------------------------------------------------------
     def scene(self):
@@ -95,22 +106,7 @@ class CutList(Screen):
         ops = [Image(DIR + "menu_.bmp", ox, oy), Frame(self.fx, self.fy, *SIZE)]
         w = SIZE[0]
         ops.append(Text(self.texts("d", 0x99), self.fx + w // 2, self.fy + 0x20 + 3, FONT, "normal", 2, 1))
-        lx, ly, lw, lh = self.abs(self.list.rect)
-        ops += [Fill(lx - 1, ly - 1, lw + 2, lh + 2, (90, 70, 40)), Fill(lx, ly, lw, lh, (20, 16, 12))]
-        for k in range(self.list.visible):
-            i = self.list.top + k
-            if i >= len(self.list.rows):
-                break
-            y = ly + k * ROW
-            if i == self.list.sel:
-                ops.append(Fill(lx, y, lw, ROW, (80, 60, 28)))
-            ops.append(Text(self.fonts.fit(self.list.rows[i], lw - 8), lx + 4, y + 1, FONT, "highlight" if i == self.list.sel else LISTED, 0, 1))
-        n = len(self.list.rows)
-        ops.append(Fill(lx + lw, ly, 24, lh, (36, 28, 18)))
-        if n > self.list.visible:
-            th = max(12, lh * self.list.visible // n)
-            ty = ly + (lh - th) * self.list.top // (n - self.list.visible)
-            ops.append(Fill(lx + lw + 3, ty, 18, th, (130, 100, 56)))
+        ops += list_ops(self.list, self.fonts, *self.abs(self.list.rect), self.focus == "list")
         for i, (r, label) in enumerate(zip(self.button_rects(), (self.texts("d", 0), self.texts("d", 1)))):
-            ops.append(Button(*self.abs(r), label, True, self.hot == i, self.pressed == i))
+            ops.append(Button(*self.abs(r), label, True, i in (self.hot, self.focus), self.pressed == i))
         return Scene(ops)

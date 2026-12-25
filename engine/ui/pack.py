@@ -29,6 +29,7 @@ ARROWS = ("InvArrow1", "InvArrow3", "InvArrow2", "InvArrow4")      # left, left 
 BACK = "backinv"
 KIND_SLOT, KIND_PACK, KIND_GROUND = gear.KIND_SLOT, gear.KIND_PACK, gear.KIND_GROUND
 FKEYS = 9                       # F4..F12
+QUEST_DOCUMENTS = 0xE4D         # the quest item that opens the documents window (ui-layout 11.14)
 ENTER_CAST = 10                 # `FUN_00418a02(10)`: the cast mode with a scroll selected (the book stays closed)
 T_NO_HERO, T_LEFT, T_RIGHT, T_INVENTORY, T_OPEN, T_CLOSE = 0x33, 0x36, 0x37, 0x3A, 0x0A, 0x0B     # main.txt ids
 T_OF, T_TAIL = 0x5A, 0x5B
@@ -167,6 +168,7 @@ class PackWindow:
         self.unit = None                    # the shown hero (`+0x84` list owner): the single selected hero, None = "No hero selected"
         self.offsets = {}                   # unit id -> the first shown pack index (the exe keeps it in the unit, `unit+0xe4`)
         self.carried = None
+        self.on_documents = None            # called when Quest Documents are put to the hero (message `0x463`); `GameUi` sets it
         self.item_keys = [None] * FKEYS     # client table `0x4dc` entries of type 2: per F4..F12 the bound (code, mods) or None
         self.left_held = False
 
@@ -416,6 +418,8 @@ class PackWindow:
         table = world.item_table
         flags = item_flags(table, c.item)
         mage = gear.is_mage(u)
+        if (flags & 6) == 0 and c.item.code & 0xFFFF == QUEST_DOCUMENTS and self.on_documents is not None:
+            self.on_documents()                     # message `0x463` (`0x4b0365`); the item itself is refused below
         bad = not usable_by(flags, mage) or (flags & 6) == 0
         if 0 <= item_class(c.item) - 1 < 2 and swing_locked(u):
             bad = True                              # `FUN_004b028d`: slot (class - 1) < 2 while the hero attacks / shoots / casts

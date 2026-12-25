@@ -8,7 +8,7 @@ from allods2.graphics.bmp import load_bmp
 
 from .render import draw_frame, draw_numbers, surface_rgb
 from .panels import Panels
-from .text import draw_text, game_font
+from .text import draw_text, game_font, measure
 
 INFO_TEXT = (255, 255, 255)
 MESSAGE_COLOUR = "highlight"        # text slot 0x5f17f4 = table 0x61fa80 (17i, 17i, 17i): CONFIRMED (palettes.md 6, `FUN_0040261a` list colour)
@@ -180,6 +180,19 @@ def font1_wrap():
     return None if font is None else (lambda text, width: font.wrap(font_bytes(text), width))
 
 
+def quest_documents(fs):
+    """The wrapped lines of the quest documents (ui-layout 11.14: always the one text 1, font4, the page width); [] without the file."""
+    from allods2.text import decode_text
+
+    from engine.ui import documents
+    from engine.worldmap import wrap
+    try:
+        text = decode_text(fs.read(documents.TEXT_FILE))
+    except (OSError, KeyError, FileNotFoundError):
+        return []
+    return [wrap(text, documents.PAGE[2], lambda t: measure(t, documents.FONT))]
+
+
 def make_game_ui(assets, layout, world, player_id=1, mission_id=None, trace=False, hero_name="Hero", messages=None):
     """The `engine.ui.GameUi` of a game: main.txt, dialogs.txt, unitname.txt and the map's `mission<id>.txt` read from the install."""
     from allods2.common import as_fs
@@ -193,10 +206,12 @@ def make_game_ui(assets, layout, world, player_id=1, mission_id=None, trace=Fals
             mission = decode_text(fs.read("main/text/mission%s.txt" % mission_id))
         except (OSError, KeyError, FileNotFoundError):
             mission = None
-    return GameUi(layout, world, player_id, MainText.load(fs), MainText.load(fs, "main/text/dialogs.txt"),
+    ui = GameUi(layout, world, player_id, MainText.load(fs), MainText.load(fs, "main/text/dialogs.txt"),
                   MainText.load(fs, "main/text/unitname.txt"), mission, trace, hero_name,
                   messages if messages is not None else message_line(layout), wrap=font1_wrap(),
                   patch=MainText.load(fs, "patch/patch.txt"), building_names=MainText.load(fs, "main/text/building.txt"))
+    ui.documents = quest_documents(fs)
+    return ui
 
 
 def screenshot_window(terrain_view, camera, layout, tick, dest, assets, options=None, debug=None,

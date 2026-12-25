@@ -7,7 +7,7 @@ mouse buttons here first.  No pygame: keys arrive as names ('escape', 'pause', '
 
 from engine.sim import campaign as campaign_mod, spells as spells_mod
 
-from . import bar, info, messages as messages_mod, modal, story
+from . import bar, documents, info, messages as messages_mod, modal, story
 from .book import SpellBookWindow
 from .chat import CHAT_MS, CHEAT_COMMANDS, CHEAT_LEVEL, ChatLine
 from .pack import PackWindow
@@ -48,6 +48,8 @@ class GameUi:
         self.chat = ChatLine(layout)               # the chat input line (strip 0x4b0), closed at the start (ui-layout 11.5)
         self.cheat_level = 0                       # the player's `+0xa78` byte; `#show map` needs > 0x32 (origin: a typed cheat-code line, ui-layout 11.5; the engine default is off)
         self.pack = PackWindow(layout)             # the backpack window (bottom bar id 2), closed at the start (ui-layout 11.13)
+        self.documents = []                        # the wrapped lines of each quest document; the backend supplies them (ui-layout 11.14)
+        self.pack.on_documents = self.open_documents
         self.doll_mask = None                      # (unit) -> the 240x160 hit mask of its paper doll (ids slot + 1, 0 none); the backend supplies it
         self.quit = None                        # a QUIT_REASONS value once the player left the mission
         self.options_request = None             # "game" / "sound": the menu asked for an options window (the backend runs it, `0x41b` / `0x422`)
@@ -101,6 +103,13 @@ class GameUi:
             self.modals.push(modal.menu_dialog(self.layout, self.dialog_text, self.files))
             return True
         return False
+
+    def open_documents(self):
+        """Message `0x463` (`0x48784e`: only with no modal open): the Quest Documents window, at its first page (11.14)."""
+        if self.frozen:
+            return False
+        self.modals.push(documents.DocumentsWindow(self.layout.size, self.documents))
+        return True
 
     def toggle_pause(self):
         """The Pause key: the notice window, closed again by the key, ESC or OK; ignored inside other dialogs (mode != 1)."""
@@ -361,6 +370,8 @@ class GameUi:
         self.sync_pack()
         top = self.modals.top
         if top is not None:
+            if top.kind == "documents":
+                top.point(pos, True)
             i = top.button_at(pos)
             self.pressed = (top, i) if i is not None and top.buttons[i].enabled else None
             if self.pressed is not None:
@@ -429,6 +440,11 @@ class GameUi:
         """Right press: True when the open spell book took it (it clears the selected slot and keeps the view's right-button handling out)."""
         return self.book.contains(pos) and ordering is not None and self.book.right_down(pos, ordering)
 
+    def modal_move(self, pos, held):
+        """A pointer move over the open modal: only the documents window keeps pictures of its own (`0x4aae4e`)."""
+        if self.modals.top is not None and self.modals.top.kind == "documents":
+            self.modals.top.point(pos, held)
+
     def mouse_up(self, pos):
         """Left release over a dialog: the armed button's action when the pointer is still on it.  Returns True when a modal consumed it."""
         top = self.modals.top
@@ -437,6 +453,9 @@ class GameUi:
         self.pack.left_held = False
         if top is None:
             return False
+        if top.kind == "documents":
+            self.apply(top.release(pos))            # acts wherever the press was (`0x4aafa7`)
+            return True
         if armed is not None and armed[0] is top and top.button_at(pos) == armed[1]:
             self.apply(top.buttons[armed[1]].action)
         return True

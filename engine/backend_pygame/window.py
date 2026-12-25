@@ -360,7 +360,9 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                     ui.mouse_down(ev.pos)
                 elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
                     selecting.corner = None
-                    ui.mouse_up(ev.pos)                         # every other event is dropped: mode != 1 (no cursor, hotkeys, right drag)
+                    ui.mouse_up(ev.pos)
+                elif ev.type == pygame.MOUSEMOTION:
+                    ui.modal_move(ev.pos, bool(ev.buttons[0]))  # every other event is dropped: mode != 1 (no cursor, hotkeys, right drag)
             elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_h and ev.mod & pygame.KMOD_CTRL:
                 options = dataclasses.replace(options, health_bars=not options.health_bars)     # FUN_0041f0e0 + text 0x64/0x65
                 messages.show(texts.line(HEALTH_TEXT + int(options.health_bars)), pygame.time.get_ticks(), FORMATION_MS)

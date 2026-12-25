@@ -7,8 +7,11 @@ The check box click sends message `0x46e` (id 0xf, state) to the window, which s
 `Settings.tips` and saves it.  Close posts `0x45a`, which the owner answers by removing the window; ESC / Enter / `0x445` / `0x446` return 0 (nothing).
 
 Text box (class `0x5cfdc8`, `0x4d4e9b`, paint `0x4d5134` -> `0x45e01d`, CONFIRMED): the text is wrapped to the box width (`0x45ccbb`: a line is kept while its font2 measure is < the width), line `n` is drawn left aligned at (box left, box top + n * pitch) with pitch = glyph-0 height + 2 (font2: 12), at most height / pitch lines; a line that is not the last of its paragraph is
-justified (`0x45da67`: the word gaps share the free width equally, x accumulates as a double and is truncated per word); no centring, no margin beyond the box rect.
+justified (`0x45da67`: the word gaps share the free width equally, x accumulates as a double and is truncated per word), the first line of a paragraph is indented by 6 px
+(the width of `@` in font2, `engine/ui/justify.py`); no centring, no margin beyond the box rect.
 Only Close and the check box take mouse input (INFERRED: the text box and frame return 0, so a click elsewhere reaches the owner beneath)."""
+
+from engine.ui import justify
 
 from . import dialog
 from .options import RADIOB, SHADOW
@@ -18,6 +21,7 @@ from .scene import Button, Frame, Sprite, Text
 
 TEXT_L, TEXT_R = 40, 44                                  # DECISION: skull sprites cover x 0..38 / w-44..w; the text box is inset to clear them (the exe's own box is 20 / 28)
 CLOSE_W = 64
+INDENT = 6                                               # the first-line indent: `widths[32]` of font2
 TEXT_FONT, LINE = 2, 12                                  # LINE = pitch = glyph-0 height of font2 (10) + 2 (`0x4d4e9b`, pitch argument 0)
 
 
@@ -60,18 +64,10 @@ class TipsWindow:
         tx, ty, tw, th = self.text_box
         tx, ty = tx + ox, ty + oy
         ops = [Frame(x, y, w, h)]
-        lines = [(ln, last) for para in text.replace("\r\n", "\n").split("\n")
-                 for lines_ in [self.wrap(para, tw - 1)] for ln, last in zip(lines_, [False] * (len(lines_) - 1) + [True])]
-        for n, (line, last) in enumerate(lines[:th // LINE]):
-            words = line.split(" ")
-            if last or len(words) < 2:
-                ops.append(Text(line, tx, ty + LINE * n, TEXT_FONT, "label", 0, 1))
-                continue
-            gap = (tw - sum(self.measure(w) for w in words)) / (len(words) - 1)          # `0x45da67`
-            fx = float(tx)
-            for w in words:
-                ops.append(Text(w, int(fx), ty + LINE * n, TEXT_FONT, "label", 0, 1))
-                fx += self.measure(w) + gap
+        lines = [(ln, k == 0, not last) for para in text.replace("\r\n", "\n").split("\n")
+                 for lines_ in [self.wrap(para, tw - 1)] for k, (ln, last) in enumerate(zip(lines_, [False] * (len(lines_) - 1) + [True]))]
+        for n, (line, first, joined) in enumerate(lines[:th // LINE]):
+            ops += [Text(word, wx, ty + LINE * n, TEXT_FONT, "label", 0, 1) for word, wx in justify.line_words(line, tx, tw, self.measure, first, joined, INDENT)]
         kx, ky = self.check[0] + ox, self.check[1] + oy                               # `0x4d7b31`: frame 5 (on) / 4 (off) at (x + 1, y), shadow 4 at (x + 5, y + 4), caption (x + 22, y + 3)
         on = TIPS_ON if self.checked else TIPS_OFF
         ops += [Sprite(RADIOB, on, kx + 5, ky + 4, SHADOW), Sprite(RADIOB, on, kx + 1, ky),

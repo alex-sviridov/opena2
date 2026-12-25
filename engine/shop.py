@@ -11,7 +11,8 @@ The stock is regenerated at every arrival in a town (`TownCore.visit`), not at e
 CONFIRMED in the L8 REA round (town-shop 9): a drag moves one piece, Shift (`0x6227dc`) the whole stack (`0x4b242d`); the table holds 5 lots (`0x4b5a63`); a sold item goes to the block of
 `Stock.block_for` (never gone).  Third round (town-shop 8 item 3): the pack's hover rule `0x4b5156` allows a carried item whose `+0x18` is 1 or 2 only (hero-owned), so a bought lot cannot go to a pack (the
 server's mixed `0x22` path that would file it unpaid is unreachable from the UI); a drop on the doll runs the info panel's rules `0x4aebc8` -> `0x4b028d` and the server's `put` (`equip_plan`, `_equip`);
-a returned item is appended to its shelf, or merged into the first equal stackable (`0x52151c`), and a shelf-tagged item (`+0x4d`) goes back to its own block (`0x521d4c`).
+a sold-out shelf entry stays as an empty cell until the shop is left (`0x5217a2`, `0x522936`), a returned item goes back into it, merges into the first equal stackable or is
+appended (`0x52151c`), and a shelf-tagged item (`+0x4d`) goes back to its own block (`0x521d4c`).
 DECISIONs (INFERRED): a hero without a carried state has no doll model (refused as a target); a hero that was never in a world has only the items he bought (`RosterEntry.bought`) to sell; one
 price source (the item's own price) for display and charge."""
 
@@ -170,10 +171,35 @@ class Stock:
             b = next((b for b in range(3) if fl[b] & g), 3)
         return b
 
+    def take(self, shelf, index, count):
+        """`0x5217a2`: `count` pieces of an entry.  The entry stays in the list even with none left (a hole, drawn as an empty cell) until `purge`."""
+        items = self.shelves[shelf]
+        if not 0 <= index < len(items) or not items[index].count:
+            return None
+        e = items[index]
+        n = min(count, e.count)
+        items[index] = replace(e, count=e.count - n)
+        return replace(e, count=n)
+
+    def put(self, table, shelf, item):
+        """`0x52151c`: merge into the first entry `0x52350b` calls equal: a stackable item by its type, another one (type and modifiers) only into a sold-out entry, so a returned
+        item gets its old cell back; else append."""
+        items = self.shelves[shelf]
+        stack = gear.stackable(table, item)
+        for i, e in enumerate(items):
+            if e.code & 0xFFFF == item.code & 0xFFFF and gear.stackable(table, e) == stack and (stack or (not e.count and e.mods == item.mods)):
+                items[i] = replace(e, count=e.count + item.count)
+                return
+        items.append(item)
+
+    def purge(self):
+        """`0x522936`, the visitor leaves the shop: the sold-out entries go."""
+        self.shelves = [[e for e in items if e.count] for items in self.shelves]
+
     def file(self, table, item):
-        """File a returned hero item on its block's shelf (merging a stackable one); returns the shelf."""
+        """File a returned hero item on its block's shelf; returns the shelf."""
         b = self.block_for(table, item)
-        gear.pack_insert(table, self.shelves[b], item)
+        self.put(table, b, item)
         return b
 
 
@@ -299,10 +325,10 @@ class ShopState:
         return bool(t is not None and (t.get("mana_max", -1) or 0) > 0)
 
     def cell_back(self, item, shelf):
-        """The background of an item cell (`FUN_004b18e2` `0x4b1bb6`-`0x4b1d7b`, CONFIRMED; town-shop 8 item 3): a hidden / unknown item (`FUN_004a4170`) `backinvg`; a shelf item (`+0x18` 5..8,
+        """The background of an item cell (`FUN_004b18e2` `0x4b1bb6`-`0x4b1d7b`, CONFIRMED; town-shop 8 item 3): a sold-out item (count 0, `FUN_004a4170`) `backinvg`; a shelf item (`+0x18` 5..8,
         `shelf` True) `backinvs` when the party's gold covers its price **and** `FUN_0046a9c2` (the item suits the hero's class: fighter bit 2 for a non-mage, mage bit 4 for a mage) holds, else
         `backinvg`; any other item (pack, table, doll) the plain `backinv` when it suits the hero, else `backinvg`.  `backinvb` is loaded but never drawn."""
-        if item is None or not item.code:
+        if item is None or not item.code or not item.count:
             return "backinvg"
         suits = UP.usable_by(UP.item_flags(self.table, item), self.hero_is_mage()) if self.table is not None else False
         if shelf:
@@ -363,7 +389,7 @@ class ShopState:
             return self.lots[index].item if 0 <= index < len(self.lots) else None
         if KIND_SHELF <= kind < KIND_SHELF + SHELVES:
             items = self.stock.shelves[kind - KIND_SHELF]
-            return items[index] if 0 <= index < len(items) else None
+            return items[index] if 0 <= index < len(items) and items[index].count else None        # a sold-out entry is an empty cell
         return None
 
     def drop_allowed(self, kind):
@@ -488,8 +514,7 @@ class ShopState:
 
     def _to_table(self, c):
         if KIND_SHELF <= c.kind < KIND_SHELF + SHELVES:
-            items = self.stock.shelves[c.kind - KIND_SHELF]
-            item = gear.pack_take(items, c.index, c.count)
+            item = self.stock.take(c.kind - KIND_SHELF, c.index, c.count)
             if item is not None:
                 self._merge_lot(Lot(item, "buy", c.kind - KIND_SHELF))
             return
@@ -527,7 +552,7 @@ class ShopState:
         if c.kind == KIND_TABLE:
             item = self._take_lot(c.index, c.count)
             if item is not None:
-                gear.pack_insert(self.table, self.stock.shelves[shelf], item)
+                self.stock.put(self.table, shelf, item)
 
     def _take_lot(self, i, count):
         lot = self.lots[i]
@@ -580,7 +605,7 @@ class ShopState:
         shown = self.entry()
         for lot in self.lots:
             if lot.side == "buy":
-                gear.pack_insert(self.table, self.stock.shelves[lot.shelf], lot.item)
+                self.stock.put(self.table, lot.shelf, lot.item)
             else:
                 owner = next((e for e in self.entries if e.number == lot.hero), shown)
                 if owner is not None:
@@ -595,4 +620,5 @@ class ShopState:
         """Exit / ESC (`0x4b956e`): the table is returned (no charge), then the window closes."""
         self.carried = None
         self.return_table()
+        self.stock.purge()
         return []

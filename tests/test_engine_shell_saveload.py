@@ -13,6 +13,7 @@ from engine import saveslots as SS  # noqa: E402
 from engine import savegame  # noqa: E402
 from engine.shell import GRAPH, Key, Move, Press, Release, Shell  # noqa: E402
 from engine.shell import saveload as SL  # noqa: E402
+from engine.shell.scene import Fill, Shade, Text  # noqa: E402
 from helpers import GFS, needs_graphics  # noqa: E402
 from shell_scenarios import Recorder, button_centre, click, click_region, make_shell, map_walk, to_menu  # noqa: E402
 from test_engine_saveslots import fake  # noqa: E402
@@ -73,6 +74,9 @@ def test_typing_enables_ok_and_ok_saves_to_the_smallest_free_name(shell):
     assert d.text == "My game" and d.enabled()[0]
     assert press_button(d, 0) == ("save", "game0002.sav", "My game")
     d.event(Key("backspace"))
+    assert d.text == "My game"                                                    # the Ok button has the focus now
+    d.event(Move(*mid(d.edit_rect())))
+    d.event(Key("backspace"))
     assert d.text == "My gam"
 
 
@@ -96,6 +100,8 @@ def test_ok_with_a_listed_description_overwrites_that_file_and_a_retyped_row_ove
     assert press_button(d, 0) == ("save", "game0000.sav", "first") and d.list.sel == 2
     d = SL.SaveDialog(sh, sh.slots)
     click_row(d, 1)
+    d.event(Move(*mid(d.edit_rect())))
+    d.event(Key("end"))                                                           # the caret is still at 0: picking a row does not move it
     for _ in range(6):
         d.event(Key("backspace"))
     type_text(d, "renamed")
@@ -112,11 +118,135 @@ def test_enter_is_ok_and_escape_cancels(shell):
     assert press_button(d, 2) == ("close",)
 
 
-def test_the_description_is_limited_to_the_buffer(shell):
+def test_the_description_is_limited_by_the_width_of_the_field(shell):
     sh, _ = shell
     d = SL.SaveDialog(sh, sh.slots)
     type_text(d, "a" * 300)
-    assert len(d.text) == SL.EDIT_MAX
+    assert len(d.text) == 66                                                      # 6 px a character without a font: 6 * 66 + 8 < 408 (`0x4d667a`)
+
+
+# -- the edit field, the focus and the look of the list ------------------------------------------------------------------------------------------
+
+def test_typing_after_picking_a_row_goes_in_at_the_old_caret(shell):
+    sh, tmp = shell
+    three(tmp)
+    d = SL.SaveDialog(sh, sh.slots)
+    click_row(d, 1)
+    type_text(d, "x")
+    assert d.text == "xsecond"
+
+
+def test_a_letter_takes_the_focus_for_the_field_and_a_space_does_not(shell):
+    sh, tmp = shell
+    three(tmp)
+    d = SL.SaveDialog(sh, sh.slots)
+    click_row(d, 0)
+    assert d.focus == "list"
+    type_text(d, " -")
+    assert d.text == "" and d.focus == "list"
+    type_text(d, "a b")
+    assert d.text == "a b" and d.focus == "edit"
+
+
+def test_first_focus_and_tab_skip_the_disabled_buttons(shell):
+    sh, tmp = shell
+    d, l = SL.SaveDialog(sh, sh.slots), SL.LoadDialog(sh, sh.slots)
+    assert (d.focus, l.focus) == ("edit", "list")
+    seen = []
+    for _ in range(3):
+        d.event(Key("tab"))
+        seen.append(d.focus)
+    assert seen == ["list", 2, "edit"]                                            # Ok and Delete are disabled
+    d.event(Key("tab", shift=True))
+    assert d.focus == 2
+    d.event(Move(*mid(d.abs(d.button_rects()[0]))))
+    assert d.focus == 2                                                           # the pointer does not focus a disabled button
+    d.event(Move(0, 0))
+    assert d.focus == 2                                                           # nor does leaving clear the focus
+
+
+def test_arrow_links_between_the_children(shell):
+    sh, tmp = shell
+    three(tmp)
+    d = SL.SaveDialog(sh, sh.slots)
+    d.event(Key("down"))
+    assert d.focus == "list" and d.list.sel == 0                                  # edit Down -> list
+    d.event(Key("down"))
+    assert d.focus == "list" and d.list.sel == 1                                  # the list takes the key itself
+    d.focus = 2
+    for name, want in (("left", 0), ("left", 1), ("up", 1), ("right", 0), ("up", "list")):
+        d.event(Key(name))
+        assert d.focus == want, name
+
+
+def test_enter_on_a_focused_button_presses_it_and_a_disabled_one_leaves_it_to_ok(shell):
+    sh, tmp = shell
+    three(tmp)
+    d = SL.SaveDialog(sh, sh.slots)
+    type_text(d, "x")
+    d.focus = 1                                                                   # Delete, disabled on row 0; the links can get there
+    assert d.event(Key("return")) == ("save", "game0002.sav", "x")
+    d.focus = 2
+    assert d.event(Key("return")) == ("close",)
+
+
+def test_double_click_on_a_row_is_ok_and_a_slow_one_is_not(shell):
+    sh, tmp = shell
+    three(tmp)
+    d = SL.LoadDialog(sh, sh.slots)
+    x, y, _, _ = d.abs(d.list.rect)
+    pos = (x + 10, y + SL.ROW + 4)
+    assert d.event(Press(*pos)) is None
+    d.event(Release(*pos))
+    assert d.event(Press(*pos)) == ("load", "game0001.sav")
+    d.event(Release(*pos))
+    d.event(Press(*pos))
+    d.event(Release(*pos))
+    d.update(SL.DOUBLE_MS + 1)
+    assert d.event(Press(*pos)) is None
+
+
+def test_the_selected_row_is_darkened_and_gold_only_with_the_focus(shell):
+    sh, tmp = shell
+    three(tmp)
+    d = SL.LoadDialog(sh, sh.slots)
+    x, y, w, h = d.abs(d.list.rect)
+    for focused, table in ((True, "label"), (False, "highlight")):
+        ops = SL.list_ops(d.list, d.fonts, x, y, w, h, focused)
+        assert [(o.x, o.y, o.w, o.h, o.level) for o in ops if isinstance(o, Shade)] == [(x, y + 1, w - 4, 17, 10)]
+        texts = [o for o in ops if isinstance(o, Text)]
+        assert [o.table for o in texts] == [table, "normal", "normal"]
+
+
+def test_the_edit_field_paints_the_selection_and_a_caret_with_the_focus_only(shell):
+    sh, _ = shell
+    d = SL.SaveDialog(sh, sh.slots)
+    type_text(d, "abcd")
+    d.event(Key("left", shift=True))
+    d.event(Key("left", shift=True))
+    x, y, w, h = d.edit_rect()
+    ops = SL.edit_ops(d.edit, d.fonts, x, y, w, h, True)
+    assert [(o.x, o.y, o.w, o.h, o.level) for o in ops if isinstance(o, Shade)] == [(x + 4 + 12, y + 2, 12, h - 4, 12)]
+    caret = (x + 4 + 12, y + 2, 2, h - 4)
+    def fills(focused):
+        return [(o.x, o.y, o.w, o.h) for o in SL.edit_ops(d.edit, d.fonts, x, y, w, h, focused) if isinstance(o, Fill)]
+    assert caret in fills(True) and caret not in fills(False)
+    d.update(501)
+    assert caret not in fills(True)                                               # the blink-off phase
+
+
+def test_dragging_in_the_field_selects(shell):
+    sh, _ = shell
+    d = SL.SaveDialog(sh, sh.slots)
+    type_text(d, "abcdef")
+    x, y, _, _ = d.edit_rect()
+    d.event(Press(x + 4 + 9, y + 5))
+    assert d.edit.caret == 1 and d.edit.lo == d.edit.hi
+    d.event(Move(x + 4 + 27, y + 5))
+    d.event(Release(x + 4 + 27, y + 5))
+    assert (d.edit.lo, d.edit.hi, d.edit.caret) == (1, 4, 4)
+    type_text(d, "Z")
+    assert d.text == "aZef"
 
 
 def test_delete_asks_and_yes_removes_the_file(shell):
@@ -162,6 +292,7 @@ def test_load_window_lists_the_autosaves_too_and_selects_the_newest(shell):
     assert [s.name for s in d.slots] == ["game9999.sav", "game0001.sav", "game0000.sav"] and d.list.sel == 0
     assert d.enabled() == (True, True, True)
     assert press_button(d, 0) == ("load", "game9999.sav")
+    d.event(Move(*mid(d.abs(d.list.rect))))                                       # the arrows need the focus on the list
     d.event(Key("down"))
     assert d.event(Key("return")) == ("load", "game0001.sav")
 
@@ -404,3 +535,15 @@ def test_load_from_the_scene_menu_replaces_the_running_game(tmp_path):
     assert [x.name for x in sh.slots.scan(include_hidden=True)] == ["game9999.sav"]
     click(sh, mid(d.abs(d.button_rects()[2])))                                        # Cancel
     assert sh.current.dialog is None and sh.name == "town"
+
+
+def test_scroll_bar_frames_and_the_thumb_follow_the_selected_row():
+    """`0x4da80f` (vertical) with the position and count of `0x4d8edf`."""
+    def frames(pos, count):
+        return [(o.frame, o.x, o.y, o.shadow) for o in SL.scroll_bar_ops(100, 50, 144, pos, count)]
+    ops = frames(0, 1)
+    assert ops[:2] == [(0x12, 104, 54, 4), (0x12, 100, 50, 0)]
+    assert [y for f, _, y, s in ops if f == 0x13 and not s] == [50 + 24 * k for k in range(1, 6)]
+    assert ops[-4:] == [(0x16, 104, 74, 4), (0x14, 104, 174, 4), (0x14, 100, 170, 0), (0x16, 100, 70, 0)]      # the thumb over the bottom cap, its shadow under it
+    assert frames(4, 5)[-1][2] == 70 + 80 and frames(1, 5)[-1][2] == 70 + 20                      # travel = h - 3 * 24 + 8
+    assert frames(-1, 0)[-1][2] == 70

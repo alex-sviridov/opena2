@@ -406,7 +406,7 @@ class Shop(Screen):
         from the full price), the price number right-aligned on it (gold, font2, `,` per thousand, the hero's own items at half), the stack count."""
         x, y = ox + rect[0], oy + rect[1] + 1
         ops.append(Image(BASE + self.state.cell_back(item, back == "stock" or side == "buy") + ".bmp", x, y))
-        if item is None:
+        if item is None or not item.count:                  # a sold-out shelf entry is an empty cell
             return
         ops.append(Sprite(idefs.icon_path(item.code), 0, x, y))
         price = self.state.price(item)

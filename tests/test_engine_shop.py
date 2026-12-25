@@ -138,7 +138,7 @@ def test_a_shop_item_goes_to_the_table_one_piece_at_a_time_and_totals_follow():
     assert st.shelf_items()[1].count == 4 and st.lots[0].item.count == 1 and st.lots[0].side == "buy"
     assert st.totals() == (1000, -10, 0, 990)
     drag(st, (P.KIND_SHELF, 1), (P.KIND_TABLE, -1), whole=True)
-    assert len(st.lots) == 1 and st.lots[0].item.count == 5 and st.shelf_items() == [item()]     # equal stackable items merge on the table
+    assert len(st.lots) == 1 and st.lots[0].item.count == 5 and [i.count for i in st.shelf_items()] == [1, 0]     # equal stackable items merge on the table; the sold-out cell stays
     assert st.totals()[1] == -50
 
 
@@ -167,7 +167,7 @@ def test_server_buy_stops_at_the_first_item_the_gold_does_not_cover():
     """The client sum passes (130 <= 130), then the gold shrinks under the second price (another window / the autosave race): the server buys in table order and stops."""
     st = state(g=game(gold=130), shelves=[[item(SWORD, 1, 80), item(0x0102, 1, 50)], [], [], []])
     drag(st, (P.KIND_SHELF, 0), (P.KIND_TABLE, -1))
-    drag(st, (P.KIND_SHELF, 0), (P.KIND_TABLE, -1))
+    drag(st, (P.KIND_SHELF, 1), (P.KIND_TABLE, -1))
     assert st.totals() == (130, -130, 0, 0)
     st.totals = lambda: (130, -130, 0, 0)                           # the client's check at the click saw 130 gold
     st.game.gold = 100
@@ -240,10 +240,10 @@ def test_the_doll_is_a_source_for_a_hero_with_a_carried_state_only():
 
 def test_the_table_holds_five_lots_and_merges_equal_stackables():
     st = state(shelves=[[item(0x0101 + i, 1, 10) for i in range(7)], [item(POTION, 9, 10)], [], []])
-    for _ in range(5):
-        assert drag(st, (P.KIND_SHELF, 0), (P.KIND_TABLE, -1)) == []
+    for i in range(5):
+        assert drag(st, (P.KIND_SHELF, i), (P.KIND_TABLE, -1)) == []
     assert len(st.lots) == 5
-    assert st.pick(P.KIND_SHELF, 0) and st.drop(P.KIND_TABLE, -1)[0].value == "nofit" and len(st.lots) == 5       # `0x4b5a63`: full, nothing merges
+    assert st.pick(P.KIND_SHELF, 5) and st.drop(P.KIND_TABLE, -1)[0].value == "nofit" and len(st.lots) == 5       # `0x4b5a63`: full, nothing merges
     st.select_shelf(1)
     assert st.pick(P.KIND_SHELF + 1, 0) and st.drop(P.KIND_TABLE, -1)[0].value == "nofit"
     st.lots.pop()
@@ -256,8 +256,8 @@ def test_the_pack_refuses_a_shop_owned_lot_but_takes_a_hero_lot():
     st = state(g=game(gold=0))
     drag(st, (P.KIND_SHELF, 0), (P.KIND_TABLE, -1))
     assert st.pick(P.KIND_TABLE, 0) and st.drop(P.KIND_PACK, -1)[0].value == "nofit"
-    assert len(st.lots) == 1 and not st.pack() and len(st.shelf_items()) == 1           # the lot stays on the table
-    assert st.pick(P.KIND_SHELF, 0) and st.drop(P.KIND_PACK, -1)[0].value == "nofit"    # a shelf item straight to the pack does nothing
+    assert len(st.lots) == 1 and not st.pack() and [i.count for i in st.shelf_items()] == [0, 5]           # the lot stays on the table
+    assert st.pick(P.KIND_SHELF, 1) and st.drop(P.KIND_PACK, -1)[0].value == "nofit"    # a shelf item straight to the pack does nothing
     st.cancel()
     st.entry().bought = (item(SWORD, 1, 40),)
     drag(st, (P.KIND_PACK, 0), (P.KIND_TABLE, -1))
@@ -509,13 +509,49 @@ def test_a_potion_dropped_on_the_doll_is_used_up_one_piece_at_a_time():
     assert [(i.code, i.count) for i in state_.pack] == [(potion.code, 2)]
 
 
+@pytest.fixture
+def stacks(monkeypatch):
+    monkeypatch.setattr(P.gear, "stackable", lambda table, i: not i.mods)
+
+
+def test_a_sold_out_cell_stays_empty_and_the_returned_item_gets_it_back(stacks):
+    """`0x5217a2` / `0x52151c`: the entry stays at count 0; an item with modifiers goes back only into a sold-out entry with the same modifiers."""
+    a, b, c = (S.Item(SWORD, 1, 100, ((2, n),)) for n in (1, 2, 3))
+    st = state(shelves=[[a, b, c], [], [], []])
+    drag(st, (P.KIND_SHELF, 1), (P.KIND_TABLE, -1))
+    assert [i.count for i in st.shelf_items()] == [1, 0, 1]
+    assert not st.pick(P.KIND_SHELF, 1) and st.item_at(P.KIND_SHELF, 1) is None and st.cell_back(st.shelf_items()[1], True) == "backinvg"
+    assert drag(st, (P.KIND_TABLE, 0), (P.KIND_SHELF, 0)) == [] and st.shelf_items() == [a, b, c]
+    st.stock.put(None, 0, b)                                          # its twin is still there: a cell of its own
+    assert st.shelf_items() == [a, b, c, b]
+    assert st.stock.take(0, 9, 1) is None
+
+
+def test_a_stackable_item_refills_its_sold_out_entry(stacks):
+    stock = P.Stock([[item(POTION, 2, 10), item(SWORD, 1)], [], [], []])
+    assert stock.take(0, 0, 5).count == 2 and stock.take(0, 0, 1) is None
+    stock.put(None, 0, item(POTION, 1, 10))
+    assert [(i.code, i.count) for i in stock.shelves[0]] == [(POTION, 1), (SWORD, 1)]
+
+
+def test_the_sold_out_cells_go_when_the_shop_is_left():
+    """`0x522936`; the unsold table items are back on their cells first."""
+    st = state(shelves=[[item(SWORD, 1, 80), item(0x0102, 1, 50)], [], [], []])
+    drag(st, (P.KIND_SHELF, 0), (P.KIND_TABLE, -1))
+    assert [e.kind for e in st.buy()] == ["yes", "sound"] and len(st.shelf_items()) == 2
+    drag(st, (P.KIND_SHELF, 1), (P.KIND_TABLE, -1))
+    st.leave()
+    assert [(i.code, i.count) for i in st.shelf_items()] == [(0x0102, 1)]
+
+
 def test_a_returned_item_is_appended_to_its_shelf_or_merged_into_the_first_equal_stackable():
     """`0x52151c` (CONFIRMED): scan the list in order; an equal stackable entry takes the count, else `Add` at the END (no sorting)."""
     table = _assets_or_none()
     shelf = [item(0x0101 + 1, 1, 10), item(POTION, 5, 10), item(POTION, 2, 10)]
-    P.gear.pack_insert(table, shelf, item(POTION, 1, 10))
+    stock = P.Stock([shelf, [], [], []])
+    stock.put(table, 0, item(POTION, 1, 10))
     assert [(i.code, i.count) for i in shelf] == [(0x0102, 1), (POTION, 5 + 1), (POTION, 2)] or table is None
-    P.gear.pack_insert(table, shelf, item(0x0150, 1, 10))
+    stock.put(table, 0, item(0x0150, 1, 10))
     assert shelf[-1].code == 0x0150
 
 

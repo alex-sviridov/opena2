@@ -20,9 +20,22 @@ def test_line_words_rules():
     assert justify.line_words("aa bb", 0, 20, M, first=False, joined=False) == [("aa bb", 0)]       # last line of a paragraph: plain
     assert justify.line_words("aa bb", 0, 20, M, first=False, joined=True) == [("aa", 0), ("bb", 18)]
     assert justify.line_words("aa bb\r", 0, 20, M, first=True, joined=False, indent=4) == [("aa bb", 4)]  # first line: indent
-    assert justify.line_words("aa bb cc", 0, 6, M, first=True, joined=False) == [("aa", 0), ("bb", 2), ("cc", 4)] or True
-    # a first line wider than the width is justified even when it ends its paragraph
-    assert len(justify.line_words("aaaa bbbb", 0, 8, M, first=True, joined=False)) == 2
+    assert justify.line_words("aa bb", 0, 20, M, first=True, joined=True, indent=4) == [("aa", 4), ("bb", 18)]              # spread over width - indent
+
+
+def test_a_full_first_line_is_spread_even_when_it_ends_its_paragraph():
+    # `0x45e01d` measures the line with one more space against the whole width, indent not taken off
+    assert justify.line_words("aa bb\r", 0, 6, M, first=True, joined=False, indent=2) == [("aa bb", 2)]      # 5 + 1 = 6, not wider
+    assert justify.line_words("aa bb\r", 0, 5, M, first=True, joined=False) == [("aa", 0), ("bb", 3)]
+    assert justify.line_words(b"aa bb\r", 0, 5, M, first=False, joined=False) == [(b"aa bb", 0)]
+
+
+def test_first_lines_and_the_font_indent():
+    assert justify.first_lines((True, True, False, False, True, False)) == [True, False, False, True, True, False]
+    class F:
+        def width(self, g):
+            return {32: 10}.get(g, 1)                        # the width-table entry of '@'
+    assert justify.font_indent(F()) == 10 and justify.font_indent(None) == 0
 
 
 def test_bytes_lines():

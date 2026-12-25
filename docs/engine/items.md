@@ -98,4 +98,4 @@ Engine: `pack.hidden_slot`, `info.equipped_items(hidden=)`, `herolook.look_key(h
 
 ## Open questions
 
-- The 16-bit cell wrap of the P scan at the map edge; the window `0x4ba` that message `0x463` (Quest Documents dropped on a doll slot, map 10 only) opens: the opener `FUN_0048b1f9` is decoded (releases a capture, default cursor `0x47b8f5`, `FUN_004d3a64(client+0x3c4)` + vtable `+0x80` of that modal window, child `+0xcc` vtable `+0x34`, `client+0x44c := 0`, mode `|= 0x4000`); what the window shows (its text, its buttons) is not decoded.
+- The 16-bit cell wrap of the P scan at the map edge. (Answered: the window `0x4ba` of message `0x463`, [ui-layout 11.14](ui-layout.md#1114-quest-documents-window-0x4ba).)

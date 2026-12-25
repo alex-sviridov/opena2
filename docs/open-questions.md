@@ -27,7 +27,7 @@ from both places when answered).
 
 ## Spells
 
-- Backpack window leftovers: the open sound, the hero-screen lists' gold cell (phase K, hero_ui), the content of the window `0x4ba` of message `0x463` (map 10; opener decoded). [ui-layout 11.13](engine/ui-layout.md#open-questions)
+- Backpack window leftovers: the open sound, the hero-screen lists' gold cell (phase K, hero_ui). [ui-layout 11.13](engine/ui-layout.md#open-questions)
 
 ## Town mode
 
@@ -38,7 +38,7 @@ from both places when answered).
 
 - [Triggers](engine/triggers.md#open-questions): (the owner race of the `Var(0x301)` readers: answered, all human scene; the shop's `window+0x160` and `Var(0x302)` are answered in [town-shop](engine/town-shop.md)); (the hire price: none, answered). Instants 29 / 30 stay documented no-ops (the effect system exists now: [effects](engine/effects.md)).
 
-- Shop windows ([town-shop 8 / 11](engine/town-shop.md#11-third-rea-round-2026-11-16)): the two lists per block of the server's shelf object (`0x52151c` calls the list at `block + 0xc`, then the one at `block + 4`; which feeds the client's shelf message is not traced), the timed effects of a potion dropped on the doll (not modelled).
+- Shop windows ([town-shop 8 / 11](engine/town-shop.md#11-third-rea-round-2026-11-16)): the timed effects of a potion dropped on the doll (not modelled).
 
 ## Movement and orders
 
@@ -48,9 +48,8 @@ from both places when answered).
 ## Interface
 
 - Chat input line (built, [ui-layout](engine/ui-layout.md#open-questions)): the relation test `FUN_0054fb7f` against `0x69049c` in the server echo; the open-book cast branch of the chooser has no drag override. Squad voice samples: see [audio](engine/audio.md). Start at `FUN_0040b2b8`, `FUN_004175c7`. (Cheat byte, chat row composition, `ClipCursor`: answered, [ui-layout 11.5](engine/ui-layout.md#115-on-screen-messages).)
-- Spell book window leftovers: colour key of SpellBook / SpellBack / caps, the content of shade-table row 4 behind the veil `FUN_004565cd` (the formula is decoded), whether `view+0x14` is H at 800x600 (map-row recompute `FUN_0041b121` decoded). [ui-layout 11.12](engine/ui-layout.md#1112-spell-book-window-bottom-bar-id-3-class-fun_004c61e7-vtable-0x5cf918-confirmed-unless-marked)
+- Spell book window leftovers: colour key of SpellBook / SpellBack / caps, whether `view+0x14` is H at 800x600 (map-row recompute `FUN_0041b121` decoded). [ui-layout 11.12](engine/ui-layout.md#1112-spell-book-window-bottom-bar-id-3-class-fun_004c61e7-vtable-0x5cf918-confirmed-unless-marked)
 - Heads panel: the extra panel's 24 rows at 800x600 (INFERRED black) and TextBackL's strip position at 1024. [ui-layout](engine/ui-layout.md#open-questions), [town-hero 8](engine/town-hero.md#8-open-questions) (`FUN_00472460`; the unit flags are answered)
-- Text windows (pause, failed): the scroll bar's sprite file (class `0x5d00e8`, paint `0x4da80f`, structure decoded) and the first-line indent field `+0x80` (INFERRED 0). [ui-layout 11.4](engine/ui-layout.md#114-in-game-menu-pause-freeze)
 - Tips window of the mission message `0x45b` (`tips:`): the receiver builds it (rect (10, 20, 370, 188)); no install mission uses the tag, so not built (the town / shop / inn / chargen / new-game callers are all built). [ui-layout 11.5](engine/ui-layout.md#115-on-screen-messages)
 - Info-panel knowledge table: character-file load / write-back (`Knowledge(blob)` / `to_blob`) and the server's composition of the relation word whose bit 8 the client reads (`FUN_0041e860`, client side answered). [ui-layout](engine/ui-layout.md#open-questions) (`FUN_004ea6ab`)
 - Message list: quest-event lines (multiplayer only, no work).
@@ -71,10 +70,10 @@ from both places when answered).
 
 - Saves ([saves](formats/saves.md#open-questions)): the item armour block of the accumulators (saves 6.12), player / item field meanings (saves 6.6 / 6.9); the cell records' carrier slot pointers after a load (`FUN_0055c420` is a no-op, narrowed).
 - Saves, L10c ([saves 7](formats/saves.md#open-questions), starting routine `FUN_004ec732` / `ScenarioLoad` `0x10003686`): the INFERRED parts of the town save (one player / one group, derived unit blocks, Item `+0xc`, player `0x24` block); VERIFY IN GAME against an original town save.
-- Save / Load / Delete windows (L10d, [save-ui](engine/save-ui.md#open-questions)): the selected-row colours and the scroll bar's sprite file (list geometry / frame colours and the menu closing are answered, [save-ui 6](engine/save-ui.md#6-answered-by-the-rea-round-of-the-open-questions-confirmed-unless-marked)); VERIFY IN GAME list: [save-ui 5](engine/save-ui.md#5-verify-in-game-users-real-game-check).
+- Save / Load / Delete windows (L10d, [save-ui](engine/save-ui.md#open-questions)): nothing left for the binary; VERIFY IN GAME list: [save-ui 5](engine/save-ui.md#5-verify-in-game-users-real-game-check).
 - Saves, L10f ([save](engine/save.md#open-questions)): VERIFY IN GAME only: [save 10](engine/save.md#10-verify-in-game-one-list-the-users-real-game-check) (the exe's main-menu return after a failed load is kept as a DECISION, [save-ui 6](engine/save-ui.md#6-answered-by-the-rea-round-of-the-open-questions-confirmed-unless-marked)).
 - Mission saves, L10e-B ([saves 7.1](formats/saves.md#71-l10e-b-the-mission-save-mapping-enginemissionsavepy-tests-testenginemissionsavepy-testenginemissionsaveshellpy), starting routine `FUN_004ec732` / `FUN_0048c2e9`): built and tested here; VERIFY IN GAME that the exe loads its own mission saves and that the DECISION words (group `+0x1c`, unit `+0x44`) do no harm there (the engine side is tested: save -> load -> step equals an uninterrupted run). Single player never writes a `.a2c` ([ui-layout 11.4](engine/ui-layout.md#114-in-game-menu-pause-freeze)).
-- [Items K5](engine/items.md#open-questions): the 16-bit cell wrap of the `P` scan at the map edge; the content of the window `0x4ba` (message `0x463`, opener `FUN_0048b1f9`).
+- [Items K5](engine/items.md#open-questions): the 16-bit cell wrap of the `P` scan at the map edge.
 
 ## Structures
 

@@ -8,7 +8,7 @@ from .machine import GRAPH, Shell, ShellError, Services
 from .mainmenu import MainMenu
 from .newgame import NewGame
 from .options import OptionsPages
-from .scene import Button, Fill, Frame, Image, Portrait, Scene, Sprite, Text, Tooltip, Video
+from .scene import Button, Fill, Frame, Image, Portrait, Scene, Shade, Sprite, Text, Tooltip, Video
 from .startup import Startup
 from .cutscene import Cutscene
 from .cutlist import CutList
