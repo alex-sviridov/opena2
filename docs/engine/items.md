@@ -76,7 +76,9 @@ Brain mode 12 (`FUN_0056eb2d`): at the cell and at its centre (`FUN_00551383`: s
 and mode 0 (the order stays, so the next pass looks for the next sack); elsewhere the move driver `FUN_0056e4ac(unit, brain+0xa, 0)` (the same call as Brain mode 1) and state := 1.
 A walk that fails clears the mode like any failure; the target is re-chosen every 16 ticks, so a nearer sack that appears (or is taken) changes it.
 Engine: `OrderInput.key("p")` (`hero_fn` filters the heroes), `PickAll` (`sim/commands.py`), `gear.set_pickall`, `nearest_sack`, `refresh_pickall`, `loot_mode`, `Unit.mode_loot`,
-`movement._tick_inner`. Not modelled: the 16-bit cell-word wrap at the map edge (the border cells hold no sack).
+`movement._tick_inner`. The candidate is one 16-bit cell word `cell + (r << 8) + d` with no edge test (CONFIRMED `0x559fae`-`0x55a0c5`):
+past x = 0 / 255 it goes on in the row above / below, which only a 256-wide map has; the 8-cell blocked borders lie
+between (17 cells from playable to playable), so a normal sight never reaches a sack that way (INFERRED). Engine: the same words.
 
 ## 5. The hero on the cursor leaves the doll
 
@@ -98,4 +100,4 @@ Engine: `pack.hidden_slot`, `info.equipped_items(hidden=)`, `herolook.look_key(h
 
 ## Open questions
 
-- The 16-bit cell wrap of the P scan at the map edge. (Answered: the window `0x4ba` of message `0x463`, [ui-layout 11.14](ui-layout.md#1114-quest-documents-window-0x4ba).)
+- None. (Answered: the 16-bit cell wrap of the P scan, section 4; the window `0x4ba` of message `0x463`, [ui-layout 11.14](ui-layout.md#1114-quest-documents-window-0x4ba).)

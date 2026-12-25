@@ -560,7 +560,8 @@ def nearest_sack(world, u):
     """`FUN_00559eed(unit, 1)`: the unit's own cell when a sack lies there (no reachability test); else the square rings `r = 1 .. sight` round it
     (`sight` = the scan byte `+0xa5`), per ring `d = -r .. r` the cells `(x+d, y+r)`, `(x+d, y-r)` and, for `|d| != r`, `(x+r, y+d)`, `(x-r, y+d)`; a
     cell counts when a sack lies on it and the unit's footprint there is free in the live layer (`FUN_00555cd50`, `FUN_0055a10b`).  The scan stops after the
-    first `d` that found a cell, and the list is pushed at its front (`FUN_0055f170`): **the last cell found is the target**.  None when nothing is in sight."""
+    first `d` that found a cell, and the list is pushed at its front (`FUN_0055f170`): **the last cell found is the target**.  The cells are
+    16-bit words without an edge test (`0x559fae`-`0x55a0c5`), so the scan wraps into the neighbouring row.  None when nothing is in sight."""
     from . import orders
     from .ai.perception import _scan_range
     here = (u.x, u.y)
@@ -573,7 +574,9 @@ def nearest_sack(world, u):
             cells = [(u.x + d, u.y + r), (u.x + d, u.y - r)]
             if abs(d) != r:
                 cells += [(u.x + r, u.y + d), (u.x - r, u.y + d)]
-            for c in cells:
+            for x, y in cells:
+                w = (x + (y << 8)) & 0xFFFF             # one 16-bit cell word: past x = 0 / 255 the scan goes on in the next row
+                c = (w & 0xFF, w >> 8)
                 if 0 <= c[0] < world.width and 0 <= c[1] < world.height and world.items_at(*c) and orders._target_free(world, u, c):
                     found = c
             if found is not None:

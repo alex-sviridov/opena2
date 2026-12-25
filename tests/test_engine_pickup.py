@@ -206,6 +206,21 @@ def test_nearest_sack_prefers_the_own_cell_then_the_innermost_ring_and_takes_the
     assert gear.nearest_sack(w, u) is None                  # a hero's sight here is 6 cells (the human recompute): ring 11 is not scanned
 
 
+@pytest.mark.parametrize("hero, sack", [((2, 100), (254, 99)), ((253, 100), (1, 101)), ((100, 1), (100, 254))])
+def test_the_sack_scan_is_on_16_bit_cell_words_and_wraps_at_the_edge(monkeypatch, hero, sack):
+    """`0x559fae`-`0x55a0c5`: no edge test, so past x = 0 the candidate is a cell of the row above, past x = 255 of the row below, past y = 0 of the last rows."""
+    from types import SimpleNamespace
+    from engine.sim import orders
+    from engine.sim.ai import perception
+    monkeypatch.setattr(orders, "_target_free", lambda w, u, c: True)
+    monkeypatch.setattr(perception, "_scan_range", lambda u, w: 6)
+    u = SimpleNamespace(x=hero[0], y=hero[1])
+    w = SimpleNamespace(width=256, height=256, items_at=lambda x, y: [1] if (x, y) == sack else [])
+    assert gear.nearest_sack(w, u) == sack
+    w.width = w.height = 200                                # no such cell on a smaller map
+    assert gear.nearest_sack(w, u) == (sack if max(sack) < 200 else None)
+
+
 def test_pickall_ui_key_sends_only_hero_units():
     from engine.sim import PickAll
     from engine.ui import OrderInput
