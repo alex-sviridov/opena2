@@ -46,7 +46,7 @@ from both places when answered).
 
 ## Interface
 
-- Chat input line (built, [ui-layout](engine/ui-layout.md#open-questions)): the relation test `FUN_0054fb7f` against `0x69049c` in the server echo; the open-book cast branch of the chooser has no drag override. Squad voice samples: see [audio](engine/audio.md). Start at `FUN_0040b2b8`, `FUN_004175c7`. (Cheat byte, chat row composition, `ClipCursor`: answered, [ui-layout 11.5](engine/ui-layout.md#115-on-screen-messages).)
+- Cursor chooser ([ui-layout](engine/ui-layout.md#open-questions)): the open-book cast branch has no drag override. Squad voice samples: see [audio](engine/audio.md). Start at `FUN_0040b2b8`, `FUN_004175c7`.
 - Tips window of the mission message `0x45b` (`tips:`): the receiver builds it (rect (10, 20, 370, 188)); no install mission uses the tag, so not built (the town / shop / inn / chargen / new-game callers are all built). [ui-layout 11.5](engine/ui-layout.md#115-on-screen-messages)
 - Info-panel knowledge table: character-file load / write-back (`Knowledge(blob)` / `to_blob`) and the server's composition of the relation word whose bit 8 the client reads (`FUN_0041e860`, client side answered). [ui-layout](engine/ui-layout.md#open-questions) (`FUN_004ea6ab`)
 - Message list: quest-event lines (multiplayer only, no work).

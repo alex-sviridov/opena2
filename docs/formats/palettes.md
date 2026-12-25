@@ -212,7 +212,7 @@ Alternative message colors". Messages go to the log (`view+0xa28`,
 |---|---|---|---|
 | `0x5f17f4` | `0x61fa80` grey 17i | `0x61fb08` | system/status messages, e.g. option toggles (2000 ms); 42 users |
 | `0x5f17f8` | `0x620928` grey 14i | `0x61fba8` | "Picked up N pieces / N gold" (`main.txt` `0x55`–`0x59`; 3000 ms) |
-| `0x5f17fc`, `0x5f1804`, `0x5f1800`, `0x5f1808` | unchanged | `0x620e10`, `0x61fae8`, `0x61fb48`, `0x61fac8` | multiplayer chat lines (not covered) |
+| `0x5f17fc`, `0x5f1804`, `0x5f1800`, `0x5f1808` | unchanged | `0x620e10`, `0x61fae8`, `0x61fb48`, `0x61fac8` | chat lines by channel: say, allies, private, shout ([ui-layout 11.5](../engine/ui-layout.md#115-on-screen-messages)) |
 
 **Quirk**: state 0 resets only the first two slots; all six start as
 `0x61fa80` (`0x620928` for the second).

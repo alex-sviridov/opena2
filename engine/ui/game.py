@@ -9,7 +9,7 @@ from engine.sim import campaign as campaign_mod, spells as spells_mod
 
 from . import bar, documents, info, messages as messages_mod, modal, story
 from .book import SpellBookWindow
-from .chat import CHAT_MS, CHEAT_COMMANDS, CHEAT_LEVEL, ChatLine
+from .chat import CHANNEL_COLOURS, CHAT_MS, CHEAT_COMMANDS, CHEAT_LEVEL, PRIVATE, ChatLine, split_channel
 from .pack import PackWindow
 from .messages import PickupWatch
 from .knowledge import Knowledge
@@ -240,7 +240,12 @@ class GameUi:
         return act
 
     def send_chat(self, text, now_ms):
-        """The single-player path of message `0x91` (`FUN_0041ace5` -> local channel -> server `FUN_004f515d`): `#` = command, else the echo line."""
+        """The single-player path of message `0x91` (`FUN_0041ace5` -> local channel -> server `FUN_004f515d`): `#` = command, else the echo line.
+        Every channel reaches the sender, the only player who is not a computer: say = in range of itself, allies = the diplomacy diagonal, shout = no delay (`shoutdelay` is 0
+        without a `server.cfg` entry); a private line posts one copy to the sender and one to the addressee, so a line to oneself shows twice (`0x4f6d96`-`0x4f6e34`)."""
+        channel, text, to = split_channel(text, {pid: p.name for pid, p in self.world.players.items()})
+        if not text:
+            return                                                                    # the server drops an empty text (`0x4f6c00`)
         if text.startswith("#"):
             if self.cheat_level <= CHEAT_LEVEL:
                 # `FUN_004f3d68` with `FUN_0053dd90` false: the only thing a '#' line can do is the cipher code (`FUN_00567618` == 1: the first 7 characters equal);
@@ -262,9 +267,10 @@ class GameUi:
                 self.sound(S_MESSAGE, MESSAGE_PRIORITY)
             return
         p = self.world.players[self.player_id]
-        colour = "yellow" if self.messages.alternative else ("player", p.colour)     # `0x41385d`: with `MessageColors` on in a mission the channel's slot is used (channel 0: `0x5f17fc` = `0x620e10`)
-        self.messages.show("%s: %s" % (p.name, text), now_ms, CHAT_MS, colour)
-        self.sound(S_MESSAGE, MESSAGE_PRIORITY)     # message `0x91` posts a text line: sfx `message`, priority 0x64
+        colour = CHANNEL_COLOURS[channel] if self.messages.alternative else ("player", p.colour)     # `0x41385d`: with `MessageColors` on in a mission the channel's slot is used
+        for _ in range(2 if channel == PRIVATE and to == self.player_id else 1):
+            self.messages.show("%s: %s" % (p.name, text), now_ms, CHAT_MS, colour)
+            self.sound(S_MESSAGE, MESSAGE_PRIORITY)     # message `0x91` posts a text line: sfx `message`, priority 0x64
 
     def toggle_pack(self):
         """Message `0x40e` (`FUN_0041adc2` open / `FUN_0041ae4f` close): the book window stacks above an open inventory."""

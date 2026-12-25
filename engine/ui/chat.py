@@ -1,13 +1,29 @@
 """The chat input line (class `FUN_0043b219`, id `0x4b0`, edit field `FUN_0043a1d8`; docs/engine/ui-layout.md 11.5 "Chat input line").  Pure state:
 Enter opens it, the typed text is echoed by the backend at the line's rect, Enter submits, Esc cancels.  Single player: the submitted text is the
 server's chat message `0x91` (`FUN_004f515d`): a text starting with `#` is a command (`#show map` / `#hide map`, cheat level > 0x32), anything else
-is echoed into the message list as `name: text` (10000 ms, the sender's colour)."""
+is echoed into the message list as `name: text` (10000 ms, the sender's colour).  A leading `=` or `-` picks the channel and is not shown (`split_channel`)."""
 
 LINE_H = 30                 # the rect height the strip is created with (0, 0, W-160, 30), `FUN_00483129`
 MAX_CHARS = 0xFF            # the text buffer is 0x100 bytes (`FUN_0043b3d7` clears it); the last byte stays the terminator
 CHAT_MS = 10000             # `push 0x2710` at 0x4138b4
 CHEAT_LEVEL = 0x32          # `FUN_0053dd90`: player byte `+0xa78` > 0x32
+SAY, ALLIES, PRIVATE, SHOUT = range(4)                          # the channel byte of message `0x91` (server table `0x4f84b2`)
+CHANNEL_COLOURS = {SAY: "yellow", ALLIES: ("player", 1), PRIVATE: ("player", 4), SHOUT: ("player", 0)}     # `FUN_004756c3(1)`: `0x620e10`, `0x61fac8 + 32 * row`
 CHEAT_COMMANDS = {"#show map": True, "#hide map": False}       # message `0xaa` value 1 / 0 (`FUN_004f3d68`)
+
+
+
+def split_channel(text, players):
+    """`(channel, text, addressee id or None)` of a typed line (`0x4892ab`-`0x48948a`): `=` shouts; `-` followed by a player's name (exact prefix, the first
+    match in id order, `0x43ac58`-`0x43ad88`) is private to that player, any other `-` goes to the allies; the prefix is dropped.  `players` = {id: name}."""
+    if text.startswith("="):
+        return SHOUT, text[1:], None
+    if text.startswith("-"):
+        for pid, name in sorted(players.items()):
+            if name and text.startswith(name, 1):               # an unnamed player is skipped (DECISION: the engine's synthetic worlds have no names)
+                return PRIVATE, text[1 + len(name):], pid
+        return ALLIES, text[1:], None
+    return SAY, text, None
 
 
 class ChatLine:

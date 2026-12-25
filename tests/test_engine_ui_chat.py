@@ -108,6 +108,39 @@ def test_chat_line_uses_the_channel_slot_with_alternative_message_colours():
     assert ui.messages.queue[-1][2] == "yellow"
 
 
+def send(ui, text):
+    del ui.messages.queue[:]
+    ui.key("return")
+    type_text(ui, text)
+    ui.chat_key("return", "", 0)
+    return [(m[0], m[2]) for m in ui.messages.queue]
+
+
+def test_channel_prefix_is_dropped_and_picks_the_colour():
+    """`0x48932e` `=` shout, `0x489396` `-` allies or, with a player's name after it, private; the slots of `FUN_004756c3(1)`."""
+    ui, w = make()
+    w.players[1].name, w.players[2].name = "Ann", "Bob"
+    assert send(ui, "=hi") == [("Ann: hi", ("player", w.players[1].colour))]
+    ui.messages.alternative = True
+    assert send(ui, "hi") == [("Ann: hi", "yellow")]
+    assert send(ui, "=hi") == send(ui, "=hi") == [("Ann: hi", ("player", 0))]          # no shout delay
+    assert send(ui, "-hi") == [("Ann: hi", ("player", 1))]
+    assert send(ui, "-Bob hi") == [("Ann:  hi", ("player", 4))]                         # the text starts right after the name
+    assert send(ui, "-bob hi") == [("Ann: bob hi", ("player", 1))]                      # the name is case sensitive
+
+
+def test_private_line_to_oneself_shows_twice():
+    ui, w = make()
+    w.players[1].name, w.players[2].name = "Ann", "Bob"
+    assert [t for t, _ in send(ui, "-Ann hi")] == ["Ann:  hi"] * 2                      # one copy to the sender, one to the addressee
+
+
+def test_a_bare_prefix_is_silent_and_a_prefixed_command_is_a_command():
+    ui, _ = make()
+    assert send(ui, "=") == send(ui, "-") == []                                        # `0x4f6c00`: an empty text is dropped
+    assert send(ui, "=#show map") == []                                                # the server tests `#` after the prefix is gone (`0x4f6cdc`)
+
+
 def test_cipher_code_switches_the_cheats_on():
     """`FUN_00567618` + ctor `0x5674dc`: the one cipher row decodes to the first 7 characters `##Cowar`; it sets the cheat byte 0x6a (sub 5 line); other '#' lines are silent at level 0."""
     ui, w = make()
