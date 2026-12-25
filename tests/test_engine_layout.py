@@ -41,7 +41,7 @@ def test_layout_geometry(size, cells):
             assert not a.intersects(b)
         assert not a.intersects(lay.viewport)
     assert [(p.rect.y, p.rect.h) for p in (lay.crystal, lay.bar_panel, lay.info_panel)] == [(0, 158), (158, 80), (238, 242)]
-    assert lay.bottom_bar == Rect(0, h - 90, w - 160, 90)
+    assert lay.bottom_bar == Rect(0, h // 32 * 32 - 90, w - 160, 90)
 
 
 @pytest.mark.parametrize("size,cells", MODES)

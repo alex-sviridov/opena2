@@ -47,7 +47,7 @@ class SpellBookWindow:
     def __init__(self, layout):
         self.layout = layout
         self.open = False
-        self.inventory_open = False         # window 2 (not built): the book then sits above it
+        self.inventory_open = False         # window 2: the book then sits above it
         self.left_held = self.right_held = False
 
     # -- geometry ------------------------------------------------------------------------------------------------------------------

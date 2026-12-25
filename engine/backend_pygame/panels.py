@@ -261,18 +261,18 @@ class Panels:
     # -- spell book (window 3, ui-layout 11.12) ------------------------------------------------------------------------------------
     def draw_book(self, window, book, views):
         """`FUN_004c6ac1`: the side caps (800 / 1024), SpellBook.bmp centred in the window, SpellBack.bmp over every disabled slot, a veil over the selected tile, then the
-        labels: "F<n>" of a bound enabled slot at (8, 8) and "A" of an auto-cast slot at (8, 0x22) in tile coordinates (font3, shifted by 2 when selected)."""
+        labels: "F<n>" of a bound enabled slot at (8, 8) and "A" of an auto-cast slot at (8, 0x22) in tile coordinates (font3, shifted by 2 when selected).  Caps and frame are colour keyed (their ragged right edge shows the column's left strips), SpellBack is opaque."""
         r = book.rect
         fx = r.x + book_mod.frame_dx(self.layout)
         caps = book_mod.caps(self.layout)
         if caps is not None:
-            left, right = self.opaque(caps[0]), self.opaque(caps[1])
-            frame = self.opaque(book_mod.FRAME)
+            left, right = self.keyed(caps[0]), self.keyed(caps[1])
+            frame = self.keyed(book_mod.FRAME)
             if left is not None:
                 window.blit(left, (r.x, r.y))
             if right is not None:
                 window.blit(right, (fx + (frame.get_width() if frame is not None else book_mod.FRAME_W) - book_mod.CAP_OVERLAP, r.y))
-        frame = self.opaque(book_mod.FRAME)
+        frame = self.keyed(book_mod.FRAME)
         if frame is not None:
             window.blit(frame, (fx, r.y))
         back = self.opaque(book_mod.TILE_ART)

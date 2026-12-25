@@ -54,6 +54,7 @@ def test_columns_margin_and_frame_slices_per_mode(size, cols, pad, tiles):
     assert (pk.cols(lay), pk.pad(lay), pk.tiles(lay)) == (cols, pad, tiles)
     p = pk.PackWindow(lay)
     w, h = size
+    h = h // 32 * 32                                                    # the view is trimmed to whole cells before the bars are built (`0x483441`): 576 at 800x600
     assert p.rect == Rect(0, h - 90, w - 160, 90)                      # created at (0, view bottom - 0x5a, W - 160, view bottom)
     assert p.cell_rect(0) == Rect(pad + 32, h - 90 + 6, 80, 80) and p.cell_rect(1).x == pad + 32 + 80
     assert p.left_arrow_rect() == Rect(0, h - 90, pad + 32, 90)         # the arrow rects of `0x4a2f10` / `0x4a2f56`

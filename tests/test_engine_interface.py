@@ -44,6 +44,8 @@ class FakeArt:
         s.fill((10 + len(path) % 200, 20, 30))
         return s
 
+    keyed = get
+
 
 def bar_item(x1, y, w, fill, track, tier):
     return DrawItem("bar", 1, None, 0, x1, y - 2, w, 4, bar=(fill, track, tier))
@@ -87,6 +89,15 @@ def test_frame_black_window_panels_at_layout_rects(size):
         assert at(p.rect.x + 1, p.rect.y + 1) != (0, 0, 0)
     if size[1] % 32:                                    # rows under the viewport stay black (800x600: 576..600)
         assert at(5, lay.viewport.bottom + 1) == (0, 0, 0)
+
+
+@needs_graphics
+def test_left_strips_are_colour_keyed():
+    lay = Layout.for_size(640, 480)
+    ui = Interface(lay, InterfaceArt(GFS))
+    strip = ui.art.keyed(lay.strip_a.graphics[0])
+    assert strip.get_at((0, 0)).a == 0 and strip.get_at((15, 0)).a == 255        # CrystalL: its left columns are colour 0
+    assert ui.art.get(lay.strip_a.graphics[0]).get_at((0, 0)).a == 255
 
 
 def test_bar_panel_choice_follows_selection():

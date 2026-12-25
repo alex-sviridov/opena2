@@ -21,9 +21,9 @@ _EXTRA = {
 }
 EXTRA_Y = 480
 INFO_H = 242                # the info panel (window 7) and TextBackR/L are 242 high
-BOTTOM_BAR_H = 90           # FUN_004a2bba / FUN_004c61e7: (0, H-90, W-160, H)
-BOOK_H = 85                 # the spell book's open height: FUN_0041af4a places it at (0, H-0x55, W-160, H), SpellBook.bmp is 480x85
-INV_H = 90                  # the inventory's open height (0x5a: the book stacks above it at H-0xaf .. H-0x5a)
+BOTTOM_BAR_H = 90           # FUN_004a2bba / FUN_004c61e7: (0, V-90, W-160, V), V = view+0x14 = 32 * rows (576 at 800x600)
+BOOK_H = 85                 # the spell book's open height: FUN_0041af4a places it at (0, V-0x55, W-160, V), SpellBook.bmp is 480x85
+INV_H = 90                  # the inventory's open height (0x5a: the book stacks above it at V-0xaf .. V-0x5a)
 
 
 @dataclass(frozen=True)
@@ -94,14 +94,25 @@ class Layout:
         self.strips = tuple(s for s in (self.strip_a, self.strip_b, self.strip_c, self.strip_d, self.strip_extra_text) if s)
         self.crystal, self.bar_panel, self.info_panel = (panels["panel_" + k] for k in ("crystal", "bar", "info"))
         self.minimap = self.crystal.rect
-        self.bottom_bar = Rect(0, h - BOTTOM_BAR_H, w - COLUMN_W, BOTTOM_BAR_H)
+        self.bottom_bar = Rect(0, self.viewport.bottom - BOTTOM_BAR_H, w - COLUMN_W, BOTTOM_BAR_H)
 
     def book_rect(self, inventory_open=False):
-        """Window 3 (spell book) once opened by `FUN_0041af4a` (CONFIRMED): the bottom 85 rows of the view, or the 85 rows above the inventory (`H-0xaf .. H-0x5a`)
-        while that window is open.  `view+0x14` (the height) is taken as `H` (INFERRED: the window rect of the view, not the trimmed map area)."""
-        w, h = self.size
-        top = h - 0xAF if inventory_open else h - BOOK_H
-        return Rect(0, top, w - COLUMN_W, BOOK_H)
+        """Window 3 (spell book) once opened by `FUN_0041af4a` (CONFIRMED): the bottom 85 rows of the view, or the 85 rows above the inventory (`V-0xaf .. V-0x5a`)
+        while that window is open.  `V` = `view+0x14` = the bottom of the trimmed map area (`0x40307c`: 32 * rows, 576 at 800x600)."""
+        bottom = self.viewport.bottom
+        return Rect(0, bottom - (0xAF if inventory_open else BOOK_H), self.viewport.w, BOOK_H)
+
+    def bar_fills(self, inventory_open, book_open):
+        """The black rects the view paints under the open bottom bars, after the map and before the left strips (`0x40a5f6`-`0x40a6cb`): the last 32 px of the view from
+        2 px below the top bar's top, plus 4 rows under the book when it stands on the inventory.  QUIRK: the inventory alone gets its rect only at 800 px width."""
+        if not book_open and not (inventory_open and self.size[0] == 800):
+            return ()
+        right, bottom = self.viewport.right, self.viewport.bottom
+        top = self.book_rect(inventory_open).y if book_open else self.bottom_bar.y
+        out = (Rect(right - 32, top + 2, 32, bottom - top - 2),)
+        if inventory_open and book_open:
+            out += (Rect(0, self.bottom_bar.y, right, 4),)
+        return out
 
     @classmethod
     def for_size(cls, w, h):

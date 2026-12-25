@@ -15,7 +15,7 @@ from engine.sim import movement as mv
 from engine.sim import spells as spells_mod
 from engine.sim.commands import CastScroll, MoveItem
 
-from .layout import INV_H, Rect
+from .layout import Rect
 
 CELL_W = 0x50                   # `0x4a2cf8`: cell k at x = pad + 0x20 + k * 0x50, 80x80 `backinv.bmp` at y = top + 6
 ARROW_W = 0x20
@@ -175,8 +175,7 @@ class PackWindow:
     # -- geometry (4a2cf8, 4a35c0, 4a3706) -----------------------------------------------------------------------------------------
     @property
     def rect(self):
-        w, h = self.layout.size
-        return Rect(0, h - INV_H, w - 160, INV_H)
+        return self.layout.bottom_bar
 
     def contains(self, pos):
         return self.open and pos is not None and self.rect.contains(*pos)

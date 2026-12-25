@@ -44,7 +44,9 @@ def centre(w, slot):
 def test_window_rect_frame_offset_and_caps_per_mode(size, left):
     lay = LAYOUTS[size]
     w, h = size
-    assert lay.book_rect() == Rect(0, h - 85, w - 160, 85)             # 0x41af4a: (0, H-0x55, W-160, H)
+    v = h // 32 * 32                                                      # view+0x14, trimmed to whole cells (0x40307c): 576 at 800x600
+    assert lay.book_rect() == Rect(0, v - 85, w - 160, 85)             # 0x41af4a: (0, V-0x55, W-160, V)
+    assert lay.book_rect(True) == Rect(0, v - 0xAF, w - 160, 85)
     assert bk.frame_dx(lay) == left                                       # DAT_00621420 = (W - 640) / 2
     assert bk.caps(lay) == {(640, 480): None, (800, 600): ("spb800l", "spb800r"), (1024, 768): ("spb1024l", "spb1024r")}[size]
     if left:                                                              # left cap 80 / 192 wide, right cap from frame + 464 to the window's end (96 / 208 wide)
@@ -55,6 +57,30 @@ def test_the_book_stacks_above_an_open_inventory():
     lay = L640
     assert lay.book_rect(False).y == 480 - 85 and lay.book_rect(True).y == 480 - 0xAF       # 0x41af4a: H-0xaf .. H-0x5a (the inventory is 90 high)
     assert lay.book_rect(True).bottom == 480 - 0x5A
+
+
+def test_black_fills_under_the_open_bars():
+    lay = LAYOUTS[(800, 600)]                                                                # `0x40a5f6`: V = 576, the last 32 px of the view
+    assert lay.bar_fills(False, False) == ()
+    assert lay.bar_fills(False, True) == (Rect(608, 493, 32, 83),)
+    assert lay.bar_fills(True, False) == (Rect(608, 488, 32, 88),)
+    assert lay.bar_fills(True, True) == (Rect(608, 403, 32, 173), Rect(0, 486, 640, 4))        # both: 4 more rows between the book and the inventory
+    assert L640.bar_fills(True, False) == () and LAYOUTS[(1024, 768)].bar_fills(True, False) == ()        # the inventory alone: 800 px wide screens only (`0x40a697`)
+
+
+@needs_data
+def test_the_books_ragged_edge_keeps_what_is_under_it():
+    import pygame
+    from engine.backend_pygame.panels import Panels
+    lay = L640
+    win = bk.SpellBookWindow(lay)
+    win.open_book()
+    s = pygame.Surface(lay.size)
+    s.fill((255, 0, 255))
+    Panels(GFS, lay).draw_book(s, win, win.views(0, -1, (), 0))
+    r = win.rect
+    assert s.get_at((r.x + 479, r.y + 40))[:3] == (255, 0, 255)          # SpellBook.bmp's last columns are colour 0 (keyed, `0x4c6ce4`)
+    assert s.get_at((r.x + 240, r.y + 40))[:3] != (255, 0, 255)
 
 
 def test_tiles_are_36_px_on_a_38_px_pitch_from_6_6():

@@ -7,7 +7,7 @@ import pygame
 from allods2.graphics.bmp import load_bmp
 
 from .render import draw_frame, draw_numbers, surface_rgb
-from .panels import Panels
+from .panels import Panels, _rgba, surface_from_rgba
 from .text import draw_text, game_font, measure
 
 INFO_TEXT = (255, 255, 255)
@@ -37,11 +37,12 @@ def rgb_surface(rgb):
 
 
 class InterfaceArt:
-    """Panel bitmaps of the game file system as surfaces, loaded on first use (no colour key)."""
+    """Panel bitmaps of the game file system as surfaces, loaded on first use: `get` without a colour key, `keyed` with it (the view's left strips)."""
 
     def __init__(self, fs):
         self.fs = fs
         self._d = {}
+        self._k = {}
 
     def get(self, path):
         if path not in self._d:
@@ -53,6 +54,14 @@ class InterfaceArt:
                 surf = None
             self._d[path] = surf
         return self._d[path]
+
+    def keyed(self, path):
+        if path not in self._k:
+            try:
+                self._k[path] = surface_from_rgba(_rgba(load_bmp(path, self.fs).rgb, True))
+            except (KeyError, OSError, ValueError):
+                self._k[path] = None
+        return self._k[path]
 
 
 class Interface:
@@ -90,6 +99,8 @@ class Interface:
         if numbers:
             draw_numbers(self.view, numbers)                # floating damage: over the units, under the panels
         window.blit(self.view, (lay.viewport.x, lay.viewport.y))
+        for r in lay.bar_fills(pack is not None, book is not None):
+            window.fill((0, 0, 0), (r.x, r.y, r.w, r.h))
         state = selection_state(world, player_id)
         text_mode = ui is not None and ui.shown_mode == "text"
         for strip in lay.strips:
@@ -98,7 +109,9 @@ class Interface:
                 path = lay.bar_graphics(state)[0]
             elif strip is lay.strip_c and text_mode:
                 path = strip.graphics[1]
-            self.blit(window, strip.rect, path)
+            img = self.art.keyed(path)                      # the map, or a bar's black fill, shows through their ragged left edge (`0x40a6ef`-`0x40a8f7`)
+            if img is not None:
+                window.blit(img, (strip.rect.x, strip.rect.y))
         self.blit(window, lay.crystal.rect, lay.crystal.graphics[0])
         self.blit(window, lay.bar_panel.rect, lay.bar_graphics(state)[1])
         self.blit(window, lay.info_panel.rect, lay.info_panel.graphics[1 if text_mode else 0])
