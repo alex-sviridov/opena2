@@ -133,3 +133,59 @@ def test_a_swing_start_with_a_free_view_shoots_and_sets_the_busy_clock():
     w, s = swing(busy_until=0)
     assert len(w.arrows) == 1 and s.action == mv.ATTACK and s.action_start_tick == 50
     assert s.client_busy_until == 50 + mv.attack_ticks(w, s)
+
+
+# --- an action replaced before its ShootDelay tick (`0x412d4a`, `0x412fbd`, `0x410638`) ------------------------------------------------
+
+def pending(at):
+    """A Lightning cast of tick 30 with ShootDelay 3 (due on tick 33) and the caster's action replaced on tick `at`."""
+    w = cast_world(delay=3)
+    c, t = caster(w), foe(w, 2, 22, 20)
+    w.tick = 30
+    start(w, c, t, LIGHTNING)
+    assert [b.born for b in w.bolts] == [33]
+    w.tick = at
+    return w, c
+
+
+def test_a_turn_before_or_on_the_shoot_delay_tick_loses_the_bolt():
+    for at in (31, 33):                              # the message loop runs before the view step of the same tick
+        w, c = pending(at)
+        mv._turn_toward(w, c, (c.facing + 0x40) & 0xFF)
+        assert w.bolts == [], at
+
+
+def test_a_turn_after_the_shoot_delay_tick_leaves_the_bolt_alone():
+    w, c = pending(34)
+    mv._turn_toward(w, c, (c.facing + 0x40) & 0xFF)
+    assert len(w.bolts) == 1
+
+
+def test_a_continuing_turn_sends_no_message_and_replaces_nothing():
+    w, c = pending(31)
+    c.mover.turning, c.mover.target_facing = True, (c.facing + 0x40) & 0xFF
+    mv._turn_toward(w, c, c.mover.target_facing)
+    assert len(w.bolts) == 1
+
+
+def test_the_dying_action_loses_the_bolt():
+    from engine.sim import death
+    w, c = pending(32)
+    w.sound_sets = {c.type_id: ()}
+    c.hp = 0
+    death.dying_tick(w, c)
+    assert w.bolts == []
+
+
+def test_only_the_units_own_pending_objects_go():
+    from engine.world import Arrow, Bolt, Flash
+    w = cast_world()
+    c = caster(w)
+    w.tick = 30
+    w.arrows = [Arrow(2, c.id, 9, 32), Arrow(2, c.id, 9, 20, live=True), Arrow(2, 7, 9, 32)]
+    w.flashes = [Flash(0x3c, 32, 1, None, 9, c.id), Flash(0x36, 25, 21, (0, 0), caster=c.id), Flash(0x3c, 32, 1, None, 9, 7)]
+    w.bolts = [Bolt(30, c.id, (9,), (0, 0), 30, age0=-1)]          # the message-made form does not come from an action
+    mv.replace_client_action(w, c)
+    assert [(a.shooter, a.live) for a in w.arrows] == [(c.id, True), (7, False)]
+    assert [(f.caster, f.born) for f in w.flashes] == [(c.id, 25), (7, 32)]
+    assert len(w.bolts) == 1

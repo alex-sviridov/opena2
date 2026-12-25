@@ -173,6 +173,19 @@ def set_client_busy(world, u, ticks):
     u.client_busy_until = world.tick + ticks
 
 
+def replace_client_action(world, u):
+    """A move (`0x412d4a`), a turn (`0x412fbd`) or the dying action (`0x410638`) overwrites the view's action whatever is running (`+0x8c`): the
+    messages of a tick are handled before its view step, so a ShootDelay event of the old attack / shoot / cast action due on this tick or later
+    never fires and makes no projectile.  Objects already made fly on; the hidden caster's forms are made by the message loop, not by an action."""
+    now = world.tick
+    if world.arrows:
+        world.arrows = [a for a in world.arrows if a.live or a.shooter != u.id or a.born < now]
+    if world.bolts:
+        world.bolts = [b for b in world.bolts if b.caster != u.id or b.age0 != 0 or b.born < now]
+    if world.flashes:
+        world.flashes = [f for f in world.flashes if f.caster != u.id or f.born < now]
+
+
 def client_busy(world, u):
     """The view's `+0xa8 != 0`: the attack / shoot / cast handlers (`0x71` `0x4132d2`, `0x72`, `0x86` `0x415258`, `0x8a`) start nothing then (move
     `0x6b` and turn `0x6d` override it unconditionally)."""
@@ -204,6 +217,7 @@ def _turn_toward(world, u, target):
         _turn_step(u)
         m.turn_ticks = -(-d // turn_rate(u))
     if fresh:
+        replace_client_action(world, u)
         set_client_busy(world, u, m.turn_ticks & 0xFF)  # msg[+0xd] is a byte
     m.turning = True
     m.turn_done += 1
@@ -269,6 +283,7 @@ def _start_step(world, u):
     m.step_ticks = step_ticks(m.dx, m.dy)
     m.steps = 0
     u.step_end = world.tick + m.step_ticks              # +0x138 (message 0x6b): the regeneration rest test
+    replace_client_action(world, u)
     set_client_busy(world, u, m.step_ticks & 0xFF)      # message 0x6b: +0xa8 := msg[+0xd] (a byte: the step's ticks)
     _set_action(world, u, MOVE)
     _advance(world, u)

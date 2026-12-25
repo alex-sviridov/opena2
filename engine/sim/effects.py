@@ -940,13 +940,14 @@ def spawn_cast_fx(world, caster, number, target, cell, flight=0):
     if pid == 0x36:
         if cell is None:
             return
-        world.flashes.append(Flash(pid, world.tick, FLASH_LIFE[pid], shoot_origin(world, caster, table=False)))
-        world.flashes.append(Flash(pid, world.tick, FLASH_LIFE[pid], shoot_origin(world, caster, (cell[0] * 256 + 128, cell[1] * 256 + 128), table=False)))
+        world.flashes.append(Flash(pid, world.tick, FLASH_LIFE[pid], shoot_origin(world, caster, table=False), caster=caster.id))
+        world.flashes.append(Flash(pid, world.tick, FLASH_LIFE[pid], shoot_origin(world, caster, (cell[0] * 256 + 128, cell[1] * 256 + 128), table=False),
+                                   caster=caster.id))
         return
     delay = shoot_delay(world, caster)
     if delay is None or target is None:
         return
-    world.flashes.append(Flash(pid, world.tick + delay, FLASH_LIFE[pid], None, target.id))
+    world.flashes.append(Flash(pid, world.tick + delay, FLASH_LIFE[pid], None, target.id, caster.id))
 
 
 def flash_system(world, commands=()):

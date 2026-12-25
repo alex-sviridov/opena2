@@ -349,6 +349,7 @@ class Flash:
     life: int
     pos: tuple = None
     target: int = None
+    caster: int = None              # the unit whose cast action makes it (`movement.replace_client_action`)
 
 
 @dataclass

@@ -10,7 +10,7 @@ from allods2.formats import progression as prog
 from allods2.formats.itemgen import loot_item
 from engine.world import DEAD, HeroDied, Item, Killed, Loot, Removed, death_stage
 
-from . import sounds, xp
+from . import movement as mv, sounds, xp
 from .combat import combat_stats, log
 from .combatstats import equipment_bag, equipment_codes
 from . import gear
@@ -59,6 +59,7 @@ def dying_tick(world, u):
         u.combat.block.defence = int(u.combat.block.defence / 2)        # signed truncating halving
         u.timer = (dying_time(u) - 1) & 0xFF
         u.action, u.action_start_tick = "dying", world.tick
+        mv.replace_client_action(world, u)         # action 6 (`0x410638`): a pending ShootDelay event is lost
         _deselect_if_bones(world, u)
         return False
     _deselect_if_bones(world, u)
