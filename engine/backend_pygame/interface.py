@@ -224,6 +224,7 @@ def make_game_ui(assets, layout, world, player_id=1, mission_id=None, trace=Fals
                   messages if messages is not None else message_line(layout), wrap=font1_wrap(),
                   patch=MainText.load(fs, "patch/patch.txt"), building_names=MainText.load(fs, "main/text/building.txt"))
     ui.documents = quest_documents(fs)
+    ui.measure = lambda text: measure(text, 1)
     return ui
 
 

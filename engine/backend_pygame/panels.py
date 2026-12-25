@@ -34,6 +34,8 @@ def surface_from_rgba(arr):
     s = pygame.image.frombuffer(np.ascontiguousarray(arr).tobytes(), (arr.shape[1], arr.shape[0]), "RGBA")
     return s.convert_alpha() if pygame.display.get_surface() is not None else s
 
+MONEY_ART = "graphics/interface/money/money.16a"          # `0x626c9c`: the money cell and the money on the cursor
+
 
 class Panels:
     def __init__(self, fs, layout):
@@ -191,11 +193,11 @@ class Panels:
 
     # -- backpack (window 2, ui-layout 11.13) ---------------------------------------------------------------------------------------
     def item_surface(self, code):
-        """The inventory picture of an item code (`graphics/inventory/<name>.16a`, 80 x 80, `.16a` alpha), None without the file."""
+        """The inventory picture of an item code (`graphics/inventory/<name>.16a`, 80 x 80, `.16a` alpha; the money sprite `0x626c9c`), None without the file."""
         key = code & 0xFFFF
         if key not in self._items:
             try:
-                f = SpriteFile.load(idefs.icon_path(key), self.fs)
+                f = SpriteFile.load(MONEY_ART if key == pack_mod.MONEY else idefs.icon_path(key), self.fs)
                 self._items[key] = surface_from_rgba(f.to_rgba(0))
             except (KeyError, OSError, ValueError):
                 self._items[key] = None
@@ -227,8 +229,9 @@ class Panels:
                 window.blit(pic, (c.rect.x, c.rect.y))
             if c.new:
                 self.draw_twinkle(window, c.rect, ui.world.tick)
-            if c.item.count > 1:
-                draw_text_exact(window, "%d" % c.item.count, c.rect.x + pack_mod.COUNT_DX, r.bottom + pack_mod.COUNT_DY, "label", 0, 2)
+            money = c.item.code == pack_mod.MONEY
+            if money or c.item.count > 1:
+                draw_text_exact(window, ("{:,}" if money else "{}").format(c.item.count), c.rect.x + pack_mod.COUNT_DX, r.bottom + pack_mod.COUNT_DY, "label", 0, 2)
             if c.key:
                 draw_text_exact(window, "F%d" % c.key, c.rect.x + pack_mod.KEY_DX, r.y + pack_mod.KEY_DY, "highlight", 0, 3)
 
@@ -391,6 +394,21 @@ class Panels:
             over = mouse is not None and b.rect.contains(*mouse)
             self.draw_button(window, b, over, bool(pressed and pressed[0] is d and pressed[1] == i and over))
 
+    def draw_gold(self, window, d, mouse, pressed):
+        """The amount dialog of the money cell (`FUN_00440da0`): the frame, the edit field drawn as in the Save window, two centred lines and the buttons."""
+        from engine.shell import Scene
+        from engine.shell.saveload import Fonts, edit_ops
+
+        from .shellkit import render_scene
+        f, e = d.frame, d.edit_rect
+        window.blit(self.frame_surface(f.w - 8, f.h - 8), (f.x, f.y))
+        render_scene(window, Scene(edit_ops(d.edit, Fonts(self.fs), e.x, e.y, e.w, e.h, d.focus == "edit")), None, clear=False)
+        for text, r in d.labels:
+            draw_text_exact(window, text, r.x + r.w // 2, r.y, "normal", 2, 1, off=1)
+        for i, b in enumerate(d.buttons):
+            over = mouse is not None and b.rect.contains(*mouse)
+            self.draw_button(window, b, over, bool(pressed and pressed[0] is d and pressed[1] == i and over))
+
     def draw_documents(self, window, d):
         """The Quest Documents window (11.14, `0x4ab033`): a black screen, the sheet, the arrows, OK and the page in font4, brown, without a shadow."""
         window.fill((0, 0, 0))
@@ -460,5 +478,8 @@ class Panels:
         for d in ui.modals.stack:
             if d.kind == "documents":
                 self.draw_documents(window, d)
+                continue
+            if d.kind == "gold":
+                self.draw_gold(window, d, mouse, ui.pressed)
                 continue
             self.draw_dialog(window, d, mouse, ui.pressed, ui, info_picture)

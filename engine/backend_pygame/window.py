@@ -40,6 +40,7 @@ FLYING_TEXT = 0x66                                                   # main.txt 
 ORDER_KEYS = {pygame.K_m: "m", pygame.K_a: "a", pygame.K_d: "d", pygame.K_s: "s", pygame.K_t: "t", pygame.K_g: "g", pygame.K_r: "r", pygame.K_l: "l", pygame.K_c: "c", pygame.K_p: "p"}
 BOOK_KEYS = {pygame.K_b, pygame.K_q, pygame.K_SPACE, pygame.K_i, pygame.K_BACKQUOTE}     # message 0x40f (B, Q) / 0x40e (I, backquote) / both (Space): the spell book and the backpack (`0x40cd29`, `0x40ccb6`, `0x40cd6e`)
 CHAT_KEYS = {pygame.K_BACKSPACE: "backspace", pygame.K_UP: "up"}       # the edit line's extra keys (engine.ui.chat)
+EDIT_KEYS = {pygame.K_BACKSPACE: "backspace", pygame.K_DELETE: "delete", pygame.K_LEFT: "left", pygame.K_RIGHT: "right", pygame.K_HOME: "home", pygame.K_END: "end"}     # the field of the amount dialog
 NAMED_KEYS = {pygame.K_ESCAPE: "escape", pygame.K_PAUSE: "pause", pygame.K_TAB: "tab", pygame.K_RETURN: "return", pygame.K_KP_ENTER: "return"}
 KEYS = {pygame.K_LEFT: "left", pygame.K_RIGHT: "right", pygame.K_UP: "up", pygame.K_DOWN: "down"}
 PLAYER_ID = 1       # single player: the human is record 1 (map.md part 5)
@@ -197,7 +198,7 @@ def spells_txt_lines(fs):
 def hover_text(ui, ordering, world, selection, sel_state, cast_enabled, pos, spell_lines):
     """The tooltip text under `pos`: the open spell book's slot, the info panel's book button, else the command bar's cell."""
     if ui.frozen:
-        return ""
+        return ui.modal_tip(pos)
     if ui.pack.carried is not None:
         return ""                                       # `FUN_004ae232`, `FUN_004a3f0b`, `FUN_004ad61c`: no tooltip while an item is carried
     if ui.pack.contains(pos):
@@ -353,6 +354,8 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                 held.discard(KEYS[ev.key])                      # always: a key released inside a dialog must not stay down
             elif ev.type == pygame.KEYDOWN and ui.chat.open and not ui.frozen:
                 ui.chat_key(CHAT_KEYS.get(ev.key) or NAMED_KEYS.get(ev.key) or "", ev.unicode, pygame.time.get_ticks())     # every key goes to the line (ui-layout 11.5)
+            elif ev.type == pygame.KEYDOWN and ui.frozen and ui.modals.top.kind == "gold":
+                ui.key(NAMED_KEYS.get(ev.key) or EDIT_KEYS.get(ev.key) or "", ev.unicode, bool(ev.mod & pygame.KMOD_SHIFT))
             elif ev.type == pygame.KEYDOWN and (ui.frozen or ev.key in NAMED_KEYS) and ui.key(key_name(ev)):
                 pass                                            # ESC / Pause / TAB / a dialog's keys (ui-layout 11.4)
             elif ui.frozen:
@@ -491,6 +494,10 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                             ordering.clear_pending()           # FUN_00417986 resets the mode (0x417e86)
                     for c in (cmd if isinstance(cmd, tuple) else () if cmd is None else (cmd,)):
                         queue.put(c)
+        for c in ui.take_commands():
+            queue.put(c)
+        if ui.gold_dialog is not None:
+            ui.gold_dialog.edit.update(dt)
         if ui.quit:
             running = False
         mouse = pygame.mouse.get_pos() if pygame.mouse.get_focused() else None
@@ -532,7 +539,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
         cast_enabled = bool(ordering.slot_mask()) if sel_state == "own" else False
         book_views = draw_views(ui.book, ordering, world, player.selection, sel_state == "own") if ui.book.open else None
         pack_view = ui.pack.views(world, mouse) if ui.pack.open else None
-        tip = tips.update(dt, mouse, lambda p: hover_text(ui, ordering, world, player.selection, sel_state, cast_enabled, p, spell_lines), text_measure_font2, layout.size, ui.frozen)
+        tip = tips.update(dt, mouse, lambda p: hover_text(ui, ordering, world, player.selection, sel_state, cast_enabled, p, spell_lines), text_measure_font2, layout.size, ui.frozen and ui.modals.top.kind != "gold")
         iface.draw(screen, caches, build_terrain_items(terrain_view, camera, world.tick, items.lights), items, camera,
                    world, player_id, minimap, panel, None, lines or None, numbers, hover, ui,
                    bar.cells(sel_state, cast_enabled, ordering.pending, ui.bar.highlight(ordering.pending)), mouse, info_picture, tip, book_views, pack_view)

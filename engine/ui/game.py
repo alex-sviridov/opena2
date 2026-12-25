@@ -6,6 +6,7 @@ asks `frozen` before stepping (a modal window stops the server step, the message
 mouse buttons here first.  No pygame: keys arrive as names ('escape', 'pause', 'tab', 'return', a lower-case letter)."""
 
 from engine.sim import campaign as campaign_mod, spells as spells_mod
+from engine.sim.commands import DropGold
 
 from . import bar, documents, info, messages as messages_mod, modal, story
 from .book import SpellBookWindow
@@ -50,6 +51,10 @@ class GameUi:
         self.pack = PackWindow(layout)             # the backpack window (bottom bar id 2), closed at the start (ui-layout 11.13)
         self.documents = []                        # the wrapped lines of each quest document; the backend supplies them (ui-layout 11.14)
         self.pack.on_documents = self.open_documents
+        self.pack.on_money = self.open_gold
+        self.gold_dialog = None                    # the amount dialog of the money cell, built at its first opening
+        self.measure = lambda text: 6 * len(text)  # the pixel width of a text in font1 (the backend passes the real one)
+        self.commands = []                         # commands of the dialogs; the loop takes them (`take_commands`)
         self.doll_mask = None                      # (unit) -> the 240x160 hit mask of its paper doll (ids slot + 1, 0 none); the backend supplies it
         self.quit = None                        # a QUIT_REASONS value once the player left the mission
         self.options_request = None             # "game" / "sound": the menu asked for an options window (the backend runs it, `0x41b` / `0x422`)
@@ -111,6 +116,36 @@ class GameUi:
         self.modals.push(documents.DocumentsWindow(self.layout.size, self.documents))
         return True
 
+    def open_gold(self):
+        """The double click on the money cell (`0x4a387f`): the amount dialog, with "0" in its field."""
+        if self.frozen:
+            return False
+        if self.gold_dialog is None:
+            from .golddialog import GoldDialog
+            self.gold_dialog = GoldDialog(self.layout.size, self.dialog_text, self.measure)
+        self.gold_dialog.show()
+        self.modals.push(self.gold_dialog)
+        return True
+
+    def drop_amount(self):
+        """Ok of the amount dialog (`0x4411a2`): the gold leaves the client's cell and message `0x23` names the main hero's own cell; the server refuses an amount of 0."""
+        self.modals.pop()
+        w, pk = self.world, self.pack
+        hero = w.units.get(w.players[self.player_id].main_hero)
+        n = self.gold_dialog.amount(pk.shown_gold(w))
+        if hero is not None and n > 0:
+            pk.taken += n
+            self.commands.append(DropGold(self.player_id, (hero.id,), n, (hero.x, hero.y)))
+
+    def take_commands(self):
+        out, self.commands = self.commands, []
+        return out
+
+    def modal_tip(self, pos):
+        """The tooltip text of the open modal's button: only the amount dialog's buttons have one here."""
+        top = self.modals.top
+        return top.tip_at(pos) if top is not None and top.kind == "gold" else ""
+
     def toggle_pause(self):
         """The Pause key: the notice window, closed again by the key, ESC or OK; ignored inside other dialogs (mode != 1)."""
         top = self.modals.top
@@ -166,6 +201,8 @@ class GameUi:
         kind = action[0]
         if kind == "close":
             self.modals.pop()
+        elif kind == "gold":
+            self.drop_amount()
         elif kind == "return":
             self.modals.clear()
         elif kind == "story_next":
@@ -193,7 +230,7 @@ class GameUi:
             self._story(self.queue.pop(0))
 
     # -- keys ----------------------------------------------------------------------------------------------------------------------
-    def key(self, name):
+    def key(self, name, char="", shift=False):
         """Route a key.  Returns True when the UI consumed it (a modal open: always; ESC / Pause / TAB otherwise).  In mission mode 1 (no modal) the other
         keys are left to `OrderInput` and the loop."""
         top = self.modals.top
@@ -202,6 +239,8 @@ class GameUi:
         if top is not None:
             if name == "pause" and top.kind == "pause":
                 self.modals.pop()
+            elif top.kind == "gold":
+                self.apply(top.key(name, char, shift))
             else:
                 self.apply(top.key(name))
             return True
@@ -378,6 +417,8 @@ class GameUi:
         if top is not None:
             if top.kind == "documents":
                 top.point(pos, True)
+            elif top.kind == "gold":
+                top.press(pos)
             i = top.button_at(pos)
             self.pressed = (top, i) if i is not None and top.buttons[i].enabled else None
             if self.pressed is not None:
@@ -447,8 +488,8 @@ class GameUi:
         return self.book.contains(pos) and ordering is not None and self.book.right_down(pos, ordering)
 
     def modal_move(self, pos, held):
-        """A pointer move over the open modal: only the documents window keeps pictures of its own (`0x4aae4e`)."""
-        if self.modals.top is not None and self.modals.top.kind == "documents":
+        """A pointer move over the open modal: the documents window keeps pictures of its own (`0x4aae4e`), the amount dialog has a focus and a text field."""
+        if self.modals.top is not None and self.modals.top.kind in ("documents", "gold"):
             self.modals.top.point(pos, held)
 
     def mouse_up(self, pos):
@@ -462,6 +503,8 @@ class GameUi:
         if top.kind == "documents":
             self.apply(top.release(pos))            # acts wherever the press was (`0x4aafa7`)
             return True
+        if top.kind == "gold":
+            top.release()
         if armed is not None and armed[0] is top and top.button_at(pos) == armed[1]:
             self.apply(top.buttons[armed[1]].action)
         return True

@@ -9,11 +9,12 @@ from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 from allods2.formats import itemdefs as idefs
+from allods2.formats import saves
 
 from engine.sim import gear
 from engine.sim import movement as mv
 from engine.sim import spells as spells_mod
-from engine.sim.commands import CastScroll, MoveItem
+from engine.sim.commands import CastScroll, DropGold, MoveItem
 
 from .layout import Rect
 
@@ -33,6 +34,7 @@ QUEST_DOCUMENTS = 0xE4D         # the quest item that opens the documents window
 ENTER_CAST = 10                 # `FUN_00418a02(10)`: the cast mode with a scroll selected (the book stays closed)
 T_NO_HERO, T_LEFT, T_RIGHT, T_INVENTORY, T_OPEN, T_CLOSE = 0x33, 0x36, 0x37, 0x3A, 0x0A, 0x0B     # main.txt ids
 T_OF, T_TAIL = 0x5A, 0x5B
+MONEY, DRAG_GOLD, T_MONEY = 0xFFFF, 1000, 0x4A      # the item code of the main hero's money cell (`0x411852`), the pieces a drag takes, main.txt "Money"
 QUEST, FLAG_FIGHTER, FLAG_MAGE, FLAG_SCROLL = 1, 2, 4, 0x10
 
 
@@ -171,6 +173,10 @@ class PackWindow:
         self.on_documents = None            # called when Quest Documents are put to the hero (message `0x463`); `GameUi` sets it
         self.item_keys = [None] * FKEYS     # client table `0x4dc` entries of type 2: per F4..F12 the bound (code, mods) or None
         self.left_held = False
+        self.player_id = None
+        self.on_money = None                # called by the double click on the money cell (the amount dialog); `GameUi` sets it
+        self.taken = 0                      # gold the client took out of the money cell and the server does not know of (yet)
+        self.seen_gold = None               # the player's gold at the last look
 
     # -- geometry (4a2cf8, 4a35c0, 4a3706) -----------------------------------------------------------------------------------------
     @property
@@ -232,6 +238,8 @@ class PackWindow:
     # -- the shown unit, the scroll offset -----------------------------------------------------------------------------------------
     def set_unit(self, world, selection, player_id):
         """`FUN_004167c2` (end): the pack list is the selected unit's when exactly one unit is selected and it is a hero (`+0x144 & 8`), else none."""
+        self.player_id = player_id
+        self.shown_gold(world)
         uid = None
         if len(selection) == 1:
             u = world.units.get(selection[0])
@@ -251,8 +259,27 @@ class PackWindow:
         pack = list(u.pack)
         c = self.carried
         if c is not None and c.unit == u.id and c.kind == KIND_PACK:
-            gear.pack_take(pack, c.index, c.count)
+            if c.item.code != MONEY:
+                gear.pack_take(pack, c.index, c.count)
+        pl = world.players.get(self.player_id)
+        if pl is not None and u.id == pl.main_hero:
+            pack.append(saves.Item(MONEY, self.shown_gold(world)))
         return pack
+
+    def shown_gold(self, world):
+        """The client's gold: the server's less what a drag or the amount dialog took.  Every gold message sets it absolutely (`0x414a61`), so a change of the server's value
+        ends the difference; until then a cancelled carry stays missing (quirk)."""
+        pl = world.players.get(self.player_id)
+        if pl is None:
+            return 0
+        if pl.gold != self.seen_gold:
+            self.seen_gold, self.taken = pl.gold, 0
+        return pl.gold - self.taken
+
+    def take_gold(self, u, index, n):
+        """`FUN_004a218b` / `FUN_004a4130`: `n` pieces onto the cursor; the cell stays, with a count of 0 if need be."""
+        self.taken += n
+        self.carried = Carried(u.id, KIND_PACK, index, n, saves.Item(MONEY, n))
 
     def offset(self):
         return self.offsets.get(self.unit, 0)
@@ -339,6 +366,8 @@ class PackWindow:
             return main.line(T_INVENTORY)
         if not pack[i].code:
             return ""
+        if pack[i].code == MONEY:
+            return main.line(T_MONEY)
         return item_name(world, pack[i], main)
 
     # -- the mouse (vtable +0x4c .. +0x64 of the window) ----------------------------------------------------------------------------------
@@ -369,6 +398,9 @@ class PackWindow:
         c = self.carried
         self.carried = None
         u = self.unit_obj(world)
+        if c is not None and c.item.code == MONEY:
+            self.taken -= c.count                   # back into the money cell, wherever it was let go
+            return ()
         if c is None or u is None:
             return ()
         if c.kind == KIND_PACK and (dst < 0 or dst == c.index):
@@ -389,6 +421,11 @@ class PackWindow:
         if u is None or i < 0 or not pack[i].code or u.owner != player_id:
             return False
         it = pack[i]
+        if it.code == MONEY:                        # `0x4a3a1d`: 1000 pieces, all with Shift
+            if it.count <= 0:
+                return False
+            self.take_gold(u, i, it.count if shift else min(DRAG_GOLD, it.count))
+            return True
         if item_class(it) < 2 and swing_locked(u):
             return False                            # `FUN_004a235d`: no weapon out of the pack while the hero attacks / shoots / casts
         n = it.count if shift else 1
@@ -401,6 +438,10 @@ class PackWindow:
         a weapon / shield / armour piece is worn, a potion or book used, a scroll selected for casting.  Returns the commands."""
         pack = self.pack_of(world)
         i = self.index_at(pos, True, len(pack))
+        if i >= 0 and pack[i].code == MONEY:
+            if pack[i].count > 0 and self.on_money is not None:
+                self.on_money()                     # the amount dialog
+            return ()
         if i < 0 or not pack[i].code or not self.pick(pos, world, player_id):
             return ()
         return self.equip_carried(world, player_id, ordering)
@@ -414,6 +455,8 @@ class PackWindow:
         c, u = self.carried, self.unit_obj(world)
         if c is None or u is None or u.owner != player_id:
             return ()
+        if c.item.code == MONEY:
+            return self.drop_in_pack(world, player_id, c.index)      # flags 0: `FUN_0046a9c2` refuses it
         table = world.item_table
         flags = item_flags(table, c.item)
         mage = gear.is_mage(u)
@@ -467,6 +510,8 @@ class PackWindow:
         pack = self.pack_of(world)
         for i, it in enumerate(pack):
             if (it.code & 0xFFFF, tuple(it.mods)) == e:
+                if it.code == MONEY:                # bound like any item; the hero refuses it, so nothing comes of it
+                    return ()
                 self.carried = Carried(u.id, KIND_PACK, i, 1, replace(it, count=1))
                 return self.equip_carried(world, player_id, ordering)
         return ()
@@ -480,9 +525,12 @@ class PackWindow:
         u = self.unit_obj(world)
         if c is None or u is None or u.owner != player_id:
             return ()
+        if c.item.code == MONEY:
+            return (DropGold(player_id, (u.id,), c.count, cell),)     # message `0x23`
         return (MoveItem(player_id, u.id, c.kind, KIND_GROUND, c.index, cell[0] | cell[1] << 8, c.count),)
 
     def cancel_carry(self):
+        """`FUN_0048ae1e` only destroys the carried object: money let go over the bar or the minimap is missing from the cell until the next gold message (quirk)."""
         self.carried = None
 
     # -- the doll (FUN_004af120, FUN_004aeabb) -------------------------------------------------------------------------------------------
@@ -526,7 +574,6 @@ def _template_item(world, u, slot):
     r = info.equipped_items(world, u).get(slot)
     if r is None:
         return None
-    from allods2.formats import saves
     return saves.Item(combatstats.item_code(r), 1)
 
 

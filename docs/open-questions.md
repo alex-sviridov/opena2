@@ -27,7 +27,6 @@ from both places when answered).
 
 ## Spells
 
-- Backpack window leftovers: the open sound, the hero-screen lists' gold cell (phase K, hero_ui). [ui-layout 11.13](engine/ui-layout.md#open-questions)
 
 ## Town mode
 
