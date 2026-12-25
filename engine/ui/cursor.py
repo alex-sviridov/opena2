@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from enum import Enum
 
+from .spellbook import OFFENSIVE, UNIT_ONLY
+
 
 class CursorState(Enum):
     DEFAULT = "default"
@@ -54,8 +56,9 @@ class CursorInput:
     hover_fogged: bool = False      # h & 0x400 (the cell under the pointer is not fully in sight)
     ctrl: bool = False
     alt: bool = False
-    shift: bool = False             # never changes the cursor (R 1.3)
+    shift: bool = False             # only read by the open-book cast branch
     pending: int = 0                # view+0x9b4, see engine.ui.orders
+    book_slot: int = -1             # the selected slot while the open-book cast branch holds (`OrderInput.open_book_slot`), else -1
     dragging: bool = False          # a left capture is open (`mgr+0x9c`) with a non-empty drag rect (press corner and pointer differ in x and y)
 
 
@@ -75,14 +78,40 @@ MINIMAP_PENDING = {1: CursorState.SATTACK, 6: CursorState.SATTACK, 2: CursorStat
                    5: CursorState.SCAST, 8: CursorState.SPATROL}
 
 
+def _hero_flags(inp):
+    """(pickup, town) of a single hero-type selection: a bare sack cell or the hero itself on one; an enterable structure."""
+    hero = inp.selected_count == 1 and inp.single_is_hero
+    hover_obj = inp.hover_unit or inp.hover_structure
+    return hero and inp.hover_item_cell and (not hover_obj or inp.hover_is_selected), hero and inp.hover_enterable
+
+
+def _book_cursor(inp):
+    """The open-book cast branch (CONFIRMED `0x40b5a7`-`0x40b857`): a left click casts the selected slot with no mode armed."""
+    S = CursorState
+    unit_only = UNIT_ONLY[inp.book_slot]
+    pickup, town = _hero_flags(inp)
+    cur = S.MOVE if inp.hover_fogged or (unit_only and not inp.hover_unit) else S.CAST
+    if inp.alt:
+        cur = S.MOVE
+    elif inp.ctrl:
+        cur = S.ATTACK if inp.hover_unit else S.SWARM
+    elif inp.shift and not inp.hover_hostile and not inp.hover_structure:
+        cur = S.SELECT
+    if pickup and cur is S.MOVE:
+        cur = S.PICKUP
+    if cur is S.CAST and unit_only and not inp.hover_hostile and OFFENSIVE[inp.book_slot]:
+        cur = S.SELECT if inp.hover_unit else S.MOVE
+    return S.TOWN if town and not inp.hover_hostile else cur
+
+
 def choose_cursor(inp, previous=None):
     """Cursor state of `FUN_0040b2b8` (CONFIRMED, asm 0x40b2b8-0x40bcb7; research 1.3): border arrows first, nothing
     over the panels, then the pending mode (hover flags and modifiers ignored), else the table by selection,
     hover and Ctrl / Alt.  A mode without a cursor (3, 7) leaves the chooser's local cursor at its initial 0
     (`0x40b30e`), and the epilogue (`0x40bc99`) sets a cursor only when it is non-zero, so the cursor stays the
     one of the previous frame (CONFIRMED): `previous`, DEFAULT when there is none.  (Modes 3 and 7 are cleared in
-    the call that arms them, so the UI never shows this.)  The spellbook cast branch and the open-window /
-    carried-item overrides are out of scope."""
+    the call that arms them, so the UI never shows this.)  Without a mode the open spell book with a selected slot takes over (`_book_cursor`).  The open-window /
+    carried-item overrides are the caller's."""
     S = CursorState
     if inp.mouse is None:
         return S.DEFAULT
@@ -91,8 +120,10 @@ def choose_cursor(inp, previous=None):
         return arrow
     if not inp.in_viewport:
         return S.DEFAULT
+    if not inp.pending and inp.book_slot >= 0:
+        return _book_cursor(inp)                        # before the drag test: this branch jumps past it (`0x40b857`)
     if inp.dragging:                                    # `FUN_0041e730` and not `IsRectEmpty` (`0x40b57f`, `0x40bab4`): the rubber-band state shows the default arrow
-        return S.DEFAULT                                # (every branch but the open-book cast one, out of scope); also over modes 3 / 7
+        return S.DEFAULT                                # (every branch but the open-book cast one); also over modes 3 / 7
     if inp.pending:
         cur = PENDING_CURSORS.get(inp.pending)
         if cur is None:                                 # modes 3 and 7 (any value without a table entry): the cursor is not touched
@@ -101,11 +132,8 @@ def choose_cursor(inp, previous=None):
     own = inp.selection == "own"
     if not own:                         # nothing, foreign or structure selection: no orders
         return S.SELECT if inp.hover_unit or inp.hover_structure else S.DEFAULT
-    single = inp.selected_count == 1
-    hero = single and inp.single_is_hero
     hover_obj = inp.hover_unit or inp.hover_structure
-    pickup = hero and ((inp.hover_item_cell and not hover_obj) or (inp.hover_is_selected and inp.hover_item_cell))
-    town = hero and inp.hover_enterable
+    pickup, town = _hero_flags(inp)
     if hover_obj and inp.hover_hostile:
         if inp.alt:
             return S.MOVE

@@ -113,7 +113,7 @@ class SpellBookWindow:
 
     def double_click(self, pos, ordering, knows):
         """`0x4c7604`: an enabled slot whose spell needs no target (`spellbook.INSTANT`) is cast at once: every selected unit that has it casts it on itself
-        (`FUN_00419a54`, command `0x1e` with the unit as its own target, one message per unit; the scroll branch needs the backpack: not built).  Then the
+        (`FUN_00419a54`, command `0x1e` with the unit as its own target, one message per unit; units with a scroll of the spell use it too).  Then the
         slot is selected as by a press.  Returns the commands."""
         slot = self.slot_at(pos)
         cmds = ()

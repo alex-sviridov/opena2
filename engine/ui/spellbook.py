@@ -71,6 +71,16 @@ def scroll_slot_mask(u):
     return m
 
 
+def scroll_index(u, spell):
+    """The pack index of the first scroll of `spell` (`0x41948e`-`0x41951a`, the same loop at `0x419c22`), None without one or for a dead unit."""
+    if u is None or u.hp <= 0:
+        return None
+    for i, it in enumerate(u.pack):
+        if it.cls == spells.SCROLL_CLASS and it.mods and it.mods[0][0] == spells.CAST_SPELL_MOD and it.mods[0][1] == spell:
+            return i
+    return None
+
+
 def selection_slot_mask(world, ids):
     """`view+0x148`: the OR of the slot masks of the living selected units (`FUN_004167c2`).  The caller passes the own selection; the exe fills
     `obj+0x18` only for the local player's units (`0x41037c`)."""
@@ -317,6 +327,7 @@ def _table(bits):
 
 
 # dword tables indexed by slot (0 / 1); slot order = SLOT_SPELLS
+OFFENSIVE = _table("111000010011111000000111")       # 0x5f1870, `FUN_0040b2b8` (`0x40b80a`): with the open book a unit spell of these shows no cast cursor away from a hostile object
 UNIT_ONLY = _table("100111111111100110011101")       # 0x5f1810, `FUN_004c72c5`: 1 = the spell is cast at a unit only; 0 = it also has the cell form (the left release then issues `FUN_0041918e`)
 AUTO_CAST = _table("111010010011111010000111")       # 0x5f18d0, `FUN_004c74b1` (Ctrl+A): the slot may be chosen as the auto-cast spell
 INSTANT = _table("000111101100000110011000")         # 0x5f1930, `FUN_004c7604` (double click): the spell is cast at once by every unit that has it, at itself (no target click)

@@ -49,6 +49,8 @@ class OrderInput:
         self.slot = -1                      # the spellbook window's selected slot (panel `+0x60`, -1 none); the window (J) sets it with `select_slot`
         self.scroll = -1                    # the backpack window's selected scroll (item panel `+0x68`, -1 none; `+0x64` = its spell - 1): the cast sends CastScroll
         self.scroll_unit = None             # the unit whose pack holds it (`view+0x138`)
+        self.scroll_fn = None               # (unit id, spell) -> the pack index of its first scroll of the spell or None (`spellbook.scroll_index`); None: no scrolls
+        self.last_target = 0                # the target word `+0xe` left in the shared command record `0x6904b8` by the last order at an object (`instant_cast`)
         self.hotkeys = [None] * FKEYS       # client table `0x4dc`: per F4..F12 the bound slot (entry type 1) or None (type 0)
         self.formation = formation
         self.right_dragged = False          # view+0xd8
@@ -155,17 +157,39 @@ class OrderInput:
         self.pending, self.spell = CAST, spell
         return True
 
+    def open_book_slot(self):
+        """The slot a click casts with no mode armed (`0x40b5a7`-`0x40b603`): the book is open, a slot is selected, the selection has any castable slot and is not
+        foreign; else -1.  The slot's own bit is not tested here: a slot the selection lacks shows the cast cursor and casts nothing."""
+        ok = self.book is not None and self.book.open and self.state_fn() != "foreign" and self.slot_mask()
+        return self.slot if ok else -1
+
     def deselect_slot(self):
         """The window's right button (`0x4c75e8`, `0x4c7786`): `+0x60 := -1`."""
         self.slot = -1
 
     def instant_cast(self, slot, knows):
         """`FUN_00419a54` (spell branch): every selected unit with the slot's spell (`knows(uid, spell)`) casts it on itself (command `0x1e`, the unit its own target),
-        only while no scroll is selected (`+0x68 == -1`, always here) and the selection's unit mask has the bit.  Nothing for a foreign selection."""
-        if self.state_fn() == "foreign" or self.mask_fn is None or not (self.mask_fn() >> slot) & 1:
+        only while no scroll is selected (`+0x68 == -1`, always here) and the selection's unit mask has the bit.  Then every unit with a scroll of the spell uses it
+        (`0x25`).  QUIRK (CONFIRMED `0x419b5b`-`0x419d7b`): this loop never writes the target word, so the scrolls go at the last unit that cast from its book,
+        else at the object of the last order (`last_target`), not at their own unit.  Nothing for a foreign selection."""
+        if self.state_fn() == "foreign":
             return ()
         spell = spellbook.spell_of_slot(slot)
-        return tuple(CastSpell(self.player_id, (uid,), spell, uid) for uid in self.selection_fn() if knows(uid, spell))
+        cmds = ()
+        if self.mask_fn is not None and (self.mask_fn() >> slot) & 1:
+            cmds = tuple(CastSpell(self.player_id, (uid,), spell, uid) for uid in self.selection_fn() if knows(uid, spell))
+            if cmds:
+                self.last_target = cmds[-1].target_id
+        return cmds + self._scroll_casts(spell, target_id=self.last_target)
+
+    def _scroll_casts(self, spell, **target):
+        """The scroll loop of `FUN_004195fa` / `FUN_0041918e` / `FUN_00419a54`: with the slot's bit in the item mask (`FUN_004c70fe`) every selected unit that has a
+        scroll of the spell sends its own `CastScroll` with the first one, also when the book cast was sent (its later order wins)."""
+        slot = spellbook.slot_of_spell(spell)
+        if self.scroll_fn is None or self.item_mask_fn is None or slot is None or not (self.item_mask_fn() >> slot) & 1:
+            return ()
+        found = ((uid, self.scroll_fn(uid, spell)) for uid in self.selection_fn())
+        return tuple(CastScroll(self.player_id, uid, i, **target) for uid, i in found if i is not None)
 
     def fkey(self, n, ctrl=False, shift=False, hover_slot=-1):
         """F`n` (4..12), the handler of `FUN_0040c8a0` case `0x40ca16` (CONFIRMED) with the spellbook closed.  The table entry `E = hotkeys[n - 4]`:
@@ -202,7 +226,7 @@ class OrderInput:
 
     def release(self, cursor, cell, hover_unit):
         """The dispatch on the cursor chosen at the release.  Returns ('select', None) when the cursor is `select`
-        (the caller runs the selection), else ('order', command or None).  `cell`: target cell or None;
+        (the caller runs the selection), else ('order', command, None or a tuple of commands (scroll casts)).  `cell`: target cell or None;
         `hover_unit`: the object under the pointer, its entity id (an int) or just True / False; the attack cursor over an
         id orders an attack (`AttackUnit`, cmd 0x19), over nothing a walk.  Own non-structure selection only (the
         cursor guarantees it for move/swarm/attack; checked again here).  Resets the pending mode."""
@@ -218,16 +242,24 @@ class OrderInput:
         elif cursor is S.ATTACK and isinstance(hover_unit, int) and not isinstance(hover_unit, bool):
             if self.state_fn() == "own" and sel:
                 cmd = AttackUnit(self.player_id, sel, hover_unit)
+                self.last_target = hover_unit
         elif cursor is S.SWARM and movable:         # cmd 0x1a at the cell under the pointer, also over a unit (R 1.3)
             cmd = Swarm(self.player_id, sel, cell)
-        elif cursor is S.CAST and self.state_fn() == "own" and sel and self.spell:
+        elif cursor is S.CAST and self.state_fn() == "own" and sel and (self.spell or not self.pending):
+            if not self.pending:                    # the open-book cast branch of the chooser: the selected slot, and the book stays open (`0x41790b` closes it in mode 5 only)
+                if self.slot < 0:
+                    return "order", None
+                self.spell = spellbook.spell_of_slot(self.slot)
             cmd = self._cast_release(sel, cell, hover_unit)
         elif cursor is S.PICKUP and movable:        # cmd 0x21 at the cell under the pointer (FUN_004180c6 flag 0x40); the sim ignores a cell without a sack
             cmd = PickUp(self.player_id, sel[-1:], cell)
+            self.last_target = 0                    # the word takes the pack index here (`0x419e29`): no object
         elif cursor is S.TOWN and self.state_fn() == "own" and sel and isinstance(hover_unit, int) and not isinstance(hover_unit, bool):
             cmd = UseStructure(self.player_id, sel[-1:], hover_unit)     # cmd 0x24 on the hovered usable structure (FUN_0041a0b5)
+            self.last_target = hover_unit
         elif cursor is S.DEFEND and self.state_fn() == "own" and sel and isinstance(hover_unit, int) and not isinstance(hover_unit, bool):
             cmd = Defend(self.player_id, sel, hover_unit)       # cmd 0x1b on the hovered unit (FUN_00418fc1); patrol (mode 8) is unreachable in the exe
+            self.last_target = hover_unit
         self.pending = 0
         return "order", cmd
 
@@ -235,24 +267,30 @@ class OrderInput:
         """The cast cursor's release (`FUN_004175c7`, last branch; table flag `FUN_004c72c5` = `spellbook.needs_unit_target`): a hovered **unit** with a unit-target spell
         goes to `FUN_004195fa` (0x1e, or 0x25 for the pending scroll); a unit-target spell with nothing under the pointer sends nothing; every other case is the cell
         cast `FUN_0041918e` at the clicked cell (0x1f, 0x26 for a scroll): a cell-target spell over anything, any spell over a hovered object that is not a unit.
-        The book cast is also refused without the slot's mask bit (`FUN_004c70b9`)."""
+        The book cast is also refused without the slot's mask bit (`FUN_004c70b9`); without a pending scroll the units' own scrolls of the spell follow it
+        (`_scroll_casts`).  Returns a command, None or a tuple of several."""
         hovered = hover is not None and hover is not False
         is_unit = hovered and isinstance(hover, int) and not isinstance(hover, bool) and (self.unit_fn is None or self.unit_fn(hover))
         unit_flag = spellbook.needs_unit_target(self.spell)
         if is_unit and unit_flag:
+            self.last_target = hover                # `0x419647`, before any test
             if self.scroll >= 0:
                 return CastScroll(self.player_id, self.scroll_unit if self.scroll_unit is not None else sel[0], self.scroll, target_id=hover)
-            return CastSpell(self.player_id, sel, self.spell, hover) if self._slot_allows(self.spell) else None
+            return self._book_and_scrolls(CastSpell(self.player_id, sel, self.spell, hover), target_id=hover)
         if not hovered and unit_flag:
             return None
         if cell is None:
             return None
         if self.scroll >= 0:
             return CastScroll(self.player_id, self.scroll_unit if self.scroll_unit is not None else sel[0], self.scroll, cell=cell)
-        return CastSpell(self.player_id, sel, self.spell, cell=cell) if self._slot_allows(self.spell) else None
+        return self._book_and_scrolls(CastSpell(self.player_id, sel, self.spell, cell=cell), cell=cell)
+
+    def _book_and_scrolls(self, book, **target):
+        cmds = ((book,) if self._slot_allows(self.spell) else ()) + self._scroll_casts(self.spell, **target)
+        return cmds if len(cmds) > 1 else cmds[0] if cmds else None
 
     def _slot_allows(self, spell):
-        """`FUN_004195fa` sends nothing unless the selection's mask has the bit of the chosen slot (`FUN_004c70b9`).  Without a mask function: allowed."""
+        """`FUN_004195fa` sends no book cast unless the selection's mask has the bit of the chosen slot (`FUN_004c70b9`).  Without a mask function: allowed."""
         if self.mask_fn is None:
             return True
         slot = spellbook.slot_of_spell(spell)

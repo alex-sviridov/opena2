@@ -486,3 +486,39 @@ def test_defend_cursor_orders_the_selection_to_defend_the_unit_under_the_pointer
     assert oi.release(S.DEFEND, (20, 30), False) == ("order", None)       # nothing under the pointer: nothing sent (FUN_004175c7: `9a8 != 0`)
     box["state"] = "foreign"
     assert oi.release(S.DEFEND, (20, 30), 0x6007) == ("order", None)
+
+
+# --- the open-book cast branch (ui-layout 6, `0x40b5a7`-`0x40b857`) ----------------------------------------------------------------
+
+HARM, HEAL, CELL = 0, 4, 1                       # slots: Fire Arrow (unit, harmful), Heal (unit), Fire Ball (cell)
+
+
+@pytest.mark.parametrize("slot,hover,mods,want", [
+    (CELL, dict(), {}, S.CAST), (CELL, dict(hover_unit=True), {}, S.CAST), (CELL, dict(hover_structure=True), {}, S.CAST),
+    (CELL, dict(hover_fogged=True), {}, S.MOVE),
+    (HARM, dict(), {}, S.MOVE), (HEAL, dict(), {}, S.MOVE),                                        # a unit spell over the ground
+    (HARM, dict(hover_unit=True), {}, S.SELECT), (HEAL, dict(hover_unit=True), {}, S.CAST),        # 0x5f1870: a harmful spell over a friend
+    (HARM, dict(hover_unit=True, hover_hostile=True), {}, S.CAST),
+    (HARM, dict(hover_unit=True, hover_hostile=True), dict(alt=True), S.MOVE),
+    (HARM, dict(hover_unit=True, hover_hostile=True), dict(ctrl=True), S.ATTACK), (CELL, dict(), dict(ctrl=True), S.SWARM),
+    (CELL, dict(), dict(ctrl=True, alt=True), S.MOVE),
+    (HEAL, dict(hover_unit=True), dict(shift=True), S.SELECT), (CELL, dict(), dict(shift=True), S.SELECT),
+    (HARM, dict(hover_unit=True, hover_hostile=True), dict(shift=True), S.CAST), (CELL, dict(hover_structure=True), dict(shift=True), S.CAST),
+])
+def test_open_book_cursor_rows(slot, hover, mods, want):
+    assert choose_cursor(ci(book_slot=slot, **hover, **mods)) is want
+
+
+def test_open_book_pickup_and_town_of_a_single_hero():
+    hero = dict(selected_count=1, single_is_hero=True)
+    assert choose_cursor(ci(book_slot=HARM, hover_item_cell=True, **hero)) is S.PICKUP              # the cursor was move
+    assert choose_cursor(ci(book_slot=CELL, hover_item_cell=True, **hero)) is S.CAST
+    assert choose_cursor(ci(book_slot=CELL, hover_item_cell=True, alt=True, **hero)) is S.PICKUP    # also a move made by Alt
+    shop = dict(hover_structure=True, hover_enterable=True)
+    assert choose_cursor(ci(book_slot=CELL, **shop, **hero)) is S.TOWN
+    assert choose_cursor(ci(book_slot=CELL, hover_hostile=True, **shop, **hero)) is S.CAST
+
+
+def test_open_book_yields_to_a_mode_and_ignores_the_drag():
+    assert choose_cursor(ci(book_slot=CELL, pending=1)) is S.ATTACK
+    assert choose_cursor(ci(book_slot=CELL, dragging=True)) is S.CAST and choose_cursor(ci(dragging=True)) is S.DEFAULT

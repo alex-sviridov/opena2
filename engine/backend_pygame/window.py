@@ -15,7 +15,7 @@ from engine.ui.pack import KIND_SLOT, button_text as pack_button_text, doll_tip
 from engine.ui.info import is_hero
 from engine.ui.selection import band_lines, clip_to, drag_nonempty
 from engine.ui.widgets import info_button_rect
-from engine.ui.spellbook import auto_slot_mask, selection_item_mask, selection_slot_mask
+from engine.ui.spellbook import auto_slot_mask, scroll_index, selection_item_mask, selection_slot_mask
 from engine.ui.tooltip import TooltipTimer, bar_text
 from engine.ui.orders import FORMATION_MS, FORMATION_TEXT, HEALTH_TEXT, castable_spell, minimap_move_cell
 from engine.view import DrawOptions, Projection, build_draw_list, build_terrain_items
@@ -95,7 +95,7 @@ def hover_flags(world, entity, assets=None):
 
 
 def cursor_input(world, camera, layout, picks, mouse, player_id=PLAYER_ID, projection=None, pending=0,
-                 mods=(False, False, False), drag_from=None, assets=None):
+                 mods=(False, False, False), drag_from=None, assets=None, book_slot=-1):
     """The `CursorInput` of this frame (docs/engine/ui-layout.md section 6).  `picks`: `DrawList.hover_picks` (units and structures); the item
     flag 0x40 and the fogged flag 0x400 come from the four tiles of the cell under the pointer (`FUN_004180c6`)."""
     in_view = mouse is not None and layout.viewport.contains(*mouse)
@@ -115,7 +115,7 @@ def cursor_input(world, camera, layout, picks, mouse, player_id=PLAYER_ID, proje
                        len(sel) == 1 and world.units[sel[0]].human,
                        hover_structure=structure, hover_enterable=usable, hover_fogged=fogged,
                        hover_is_selected=hover is not None and len(sel) == 1 and hover == sel[0],
-                       ctrl=mods[0], alt=mods[1], shift=mods[2], pending=pending,
+                       ctrl=mods[0], alt=mods[1], shift=mods[2], pending=pending, book_slot=book_slot,
                        dragging=drag_nonempty(drag_from, mouse))
 
 
@@ -306,6 +306,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                           lambda uid: uid in world.units and is_hero(world.units[uid]))
     ordering.book = ui.book
     ordering.unit_fn = lambda e: e in world.units
+    ordering.scroll_fn = lambda uid, spell: scroll_index(world.units.get(uid), spell)
     if settings is not None:
         ordering.formation, ui.toggles.retreat, ui.toggles.autocast = settings.formation, settings.retreat, settings.autocasting
     caches = Caches(SurfaceCache(terrain_view), SpriteCache(assets))
@@ -476,7 +477,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                     if ordering.is_order_click(selecting.corner, ev.pos):
                         picks = items.hover_picks
                         ci = cursor_input(world, camera, layout, picks, ev.pos, player_id, projection,
-                                          ordering.pending, mods, assets=assets)
+                                          ordering.pending, mods, assets=assets, book_slot=ordering.open_book_slot())
                         cell, hover_unit = click_target(world, camera, layout, picks, ev.pos, projection)
                         what, cmd = ordering.release(choose_cursor(ci, state), cell, hover_unit)
                         if what == "select":
@@ -488,8 +489,8 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                         cmd = selecting.release(*ev.pos, shift=mods[2])
                         if cmd is not None:
                             ordering.clear_pending()           # FUN_00417986 resets the mode (0x417e86)
-                    if cmd is not None:
-                        queue.put(cmd)
+                    for c in (cmd if isinstance(cmd, tuple) else () if cmd is None else (cmd,)):
+                        queue.put(c)
         if ui.quit:
             running = False
         mouse = pygame.mouse.get_pos() if pygame.mouse.get_focused() else None
@@ -549,7 +550,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
             state = choose_minimap_cursor(True, selection_state(world, player_id), ordering.pending)
         else:
             state = choose_cursor(cursor_input(world, camera, layout, items.hover_picks, mouse, player_id, projection,
-                                               ordering.pending, modifiers(), selecting.corner, assets=assets), state)
+                                               ordering.pending, modifiers(), selecting.corner, assets=assets, book_slot=ordering.open_book_slot()), state)
         if selecting.corner is not None and mouse is not None:
             for x, y, w, h in band_lines(selecting.corner, clip_to(layout.viewport, mouse)):
                 screen.fill((255, 255, 255), (x, y, w, h))      # the white rubber band of the capture (`FUN_0042754f`)

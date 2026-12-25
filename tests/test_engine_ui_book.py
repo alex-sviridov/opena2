@@ -3,8 +3,8 @@ rules, the per-slot tables and the tooltip gate.  Synthetic (no install except t
 
 import pytest
 
-from engine.sim import CastSpell
-from engine.ui import GameUi, Layout, MainText, OrderInput, Rect
+from engine.sim import CastScroll, CastSpell
+from engine.ui import CursorState as S, GameUi, Layout, MainText, OrderInput, Rect
 from engine.ui import book as bk
 from engine.ui import spellbook as sb
 from engine.ui.orders import CAST
@@ -198,10 +198,72 @@ def test_double_click_on_a_targeted_or_disabled_slot_only_selects():
 
 def test_the_instant_cast_needs_the_unit_mask_and_an_own_selection():
     slot = sb.slot_of_spell(24)
-    w, o, _ = window(mask=0, item=bits(slot))                                                          # a scroll-only slot: the scroll branch (backpack) is not built
+    w, o, _ = window(mask=0, item=bits(slot))                                                          # a scroll-only slot, no unit with a scroll
     assert w.double_click(centre(w, slot), o, lambda u, n: True) == ()
-    w, o, _ = window(mask=bits(slot), state="foreign")
+    w, o, _ = window(mask=bits(slot), item=bits(slot), state="foreign")
+    o.scroll_fn = lambda uid, n: 0
     assert w.double_click(centre(w, slot), o, lambda u, n: True) == ()
+
+
+def test_the_instant_scrolls_go_at_the_last_book_caster_else_at_the_last_ordered_object():
+    slot = sb.slot_of_spell(24)
+    w, o, box = window(mask=bits(slot), item=bits(slot), sel=(0x6001, 0x6002, 0x6003))
+    o.scroll_fn = lambda uid, n: {0x6001: 3, 0x6003: 0}.get(uid) if n == 24 else None
+    assert w.double_click(centre(w, slot), o, lambda uid, n: uid == 0x6002) == (
+        CastSpell(1, (0x6002,), 24, 0x6002), CastScroll(1, 0x6001, 3, target_id=0x6002), CastScroll(1, 0x6003, 0, target_id=0x6002))   # QUIRK: +0xe is not rewritten
+    box["mask"] = 0
+    o.release(S.ATTACK, (5, 5), 0x6009)
+    assert [c.target_id for c in w.double_click(centre(w, slot), o, lambda uid, n: False)] == [0x6009, 0x6009]
+
+
+# --- a click with the book open and no mode (0x40b5a7) and the scroll loop of the casts --------------------------------------------
+
+def test_the_open_book_slot_needs_the_book_a_slot_any_mask_bit_and_no_foreign_selection():
+    w, o, box = window(mask=bits(0))
+    w.open_book()
+    assert o.open_book_slot() == -1
+    o.select_slot(0)
+    assert o.open_book_slot() == 0
+    box["mask"] = bits(5)
+    assert o.open_book_slot() == 0                                                                    # only the whole mask is tested
+    box["mask"] = 0
+    assert o.open_book_slot() == -1
+    box["mask"] = bits(0)
+    w.toggle()
+    assert o.open_book_slot() == -1
+    w, o, _ = window(mask=bits(0), state="foreign")
+    w.open_book()
+    o.slot = 0
+    assert o.open_book_slot() == -1
+
+
+def test_a_click_with_the_open_book_casts_the_slot_and_leaves_the_book_open():
+    w, o, box = window(mask=bits(0, 1))
+    w.open_book()
+    o.select_slot(0)
+    for _ in range(2):
+        assert o.release(S.CAST, (5, 5), 0x6002) == ("order", CastSpell(1, (0x6001,), 1, 0x6002)) and w.open
+    o.select_slot(1)
+    assert o.release(S.CAST, (5, 5), None) == ("order", CastSpell(1, (0x6001,), 2, cell=(5, 5))) and w.open
+    box["mask"] = bits(5)
+    assert o.release(S.CAST, (5, 5), None) == ("order", None)
+    o.slot = -1
+    assert o.release(S.CAST, (5, 5), None) == ("order", None)
+
+
+@pytest.mark.parametrize("slot,hover,target", [(0, 0x6009, dict(target_id=0x6009)), (1, None, dict(cell=(5, 5)))])
+def test_the_units_with_a_scroll_of_the_spell_send_it_also_after_the_book_cast(slot, hover, target):
+    sel = (0x6001, 0x6002, 0x6003)
+    w, o, box = window(mask=bits(slot), item=bits(slot), sel=sel)
+    w.open_book()
+    o.select_slot(slot)
+    o.scroll_fn = lambda uid, n: {0x6001: 2, 0x6003: 0}.get(uid) if n == slot + 1 else None
+    scrolls = (CastScroll(1, 0x6001, 2, **target), CastScroll(1, 0x6003, 0, **target))
+    assert o.release(S.CAST, (5, 5), hover)[1] == (CastSpell(1, sel, slot + 1, **target),) + scrolls   # 0x419299 / its twin: no "else"
+    box["mask"] = 0
+    assert o.release(S.CAST, (5, 5), hover)[1] == scrolls
+    box["mask"], box["item"] = bits(slot), 0
+    assert o.release(S.CAST, (5, 5), hover)[1] == CastSpell(1, sel, slot + 1, **target)
 
 
 # --- open and close ---------------------------------------------------------------------------------------------------------------

@@ -81,6 +81,13 @@ def test_the_scroll_slot_mask_lists_the_spells_of_class_14_items_with_a_cast_spe
     assert spellbook.scroll_slot_mask(m) == expect
 
 
+def test_the_scroll_index_is_the_first_match_of_a_living_unit():
+    w, m, _ = setup([Item(0x0300 | 5, 1, 1, ()), scroll(POISON_CLOUD), scroll(FIRE_ARROW), scroll(FIRE_ARROW)])
+    assert spellbook.scroll_index(m, FIRE_ARROW) == 2 and spellbook.scroll_index(m, 3) is None and spellbook.scroll_index(None, 1) is None
+    m.hp = 0
+    assert spellbook.scroll_index(m, FIRE_ARROW) is None
+
+
 def test_ctrl_a_sends_the_selected_slot_spell_to_the_selected_units_that_know_it():
     sel = (10, 11, 12)
     ordering = OrderInput(1, 1024, lambda: sel, lambda: "own", mask_fn=lambda: 0xFFFFFF)
