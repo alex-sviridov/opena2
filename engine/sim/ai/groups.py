@@ -334,7 +334,7 @@ def stand_pass(world, g):
     mem = [world.units[i] for i in g.members if i in world.units]
     if not mem:
         return
-    pool = _hostiles_on(world, mem[0].owner, _visible(world, mem))
+    pool = _hostiles_on(world, mem[0].owner, _visible(world, mem), mem)
     _assign_targets(world, mem, pool, score_stand)
     for m in mem:
         t = world.units.get(m.ai.target) if m.ai.target is not None else None

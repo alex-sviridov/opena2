@@ -322,3 +322,17 @@ def test_draw_buttons_draws_all_four_whatever_the_selection_and_follows_the_pane
     assert all(touched(own, *r) for r in ((0, 4, 28, 37), (1, 0xC9, 28, 30), (0x80, 4, 28, 32), (0x7E, 0xCE, 32, 32)))
     assert foreign.get_buffer().raw == own.get_buffer().raw                                                        # the selection does not matter in a mission
     assert paint("own", info.MODE_TEXT).get_buffer().raw != own.get_buffer().raw                                  # TextMode art instead of HumanMode
+
+
+def test_ctrl_n_recomputes_the_light_and_marks_the_settings(game):
+    from engine.audio.settings import Settings
+    s, flows = Settings(), []
+
+    def hook(f, ui, world, hero, lay):
+        if f == 1:
+            post(pygame.KEYDOWN, key=pygame.K_n, mod=pygame.KMOD_CTRL, unicode="")
+        flows.append(ui.toggles.day_night)
+    assets, w, hero, tv, lay, cam = fresh(game)
+    window.ensure_display(*lay.size)
+    sim = window.run(w, tv, cam, lay, assets=assets, max_frames=4, frame_hook=lambda f, ui, world: hook(f, ui, world, hero, lay), settings=s)
+    assert flows[0] and not flows[-1] and tv.time_flow is False and sim.options_changed and s.day_night is False

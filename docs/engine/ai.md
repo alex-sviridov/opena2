@@ -563,7 +563,7 @@ off** (the pool is empty then: they walk as a move group, which is what the exe 
   the exe's `FUN_0056ed4e` auto scan at a mover event runs for every order except 1, `0xa`, `0x18`, the engine does it for order `0xb` only; `ai_system` (squads) and `orders.group_pass` (command
   groups) are two loops, the exe has one list per owner in creation order (visible only when a player owns both kinds and both draw the dice in one pass); computer-owned command groups never sleep;
   the retarget loop is capped at 1000 draws (the exe would hang on a map under 40 cells).
-  The AI-off swarm uses `orders._pass_move` (no pool); `stand_pass` still builds its pool without the hidden-unit detectors (no hidden setter yet).
+  The AI-off swarm uses `orders._pass_move` (no pool); `stand_pass` filters its pool through the hidden clause with the members as detectors (`0x571e08` calls `FUN_00567a16`, CONFIRMED).
 * Callers of the guard / stand-ground setters (CONFIRMED): the summon spell makes a group of one minion and calls `5709d9(group, 0)` (`0x51a8d7`, group order 1 = the player's G command); Control Spirit calls `570f2b` (`0x51b1a2`, cancel + `570b8b`, group order 3). Both are built
   (`spells.summon_release` / `raise_release`, [spells §9b](../data/spells.md#9b-field-carriers-summons-raising-tooltip)); the other callers of `570f2b` (`0x4f0637` the owner change, built in `triggers.change_owner`; `0x4f3105`, `0x4f34d9`, `0x4f39c8`, `0x4f8c6b`, `0x52fdba`) are the new-unit / load paths and are not separate features.
 

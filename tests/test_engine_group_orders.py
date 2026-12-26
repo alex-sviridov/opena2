@@ -298,3 +298,11 @@ def test_set_guard_without_a_step_target_uses_the_own_cell():
     h.sub_x = 40
     set_guard(w, h)
     assert h.anchor == (20, 24)
+
+
+def test_a_standing_group_sees_a_hidden_hostile_only_when_a_member_touches_it():
+    for dx, seen in ((1, True), (2, False)):                    # FUN_00571c4d -> FUN_00567a16 with the group's members as detectors; range 3 so both are in reach
+        w, h, m = human_world(enemy_at=(20 + dx, 24), rng=3)
+        m.hidden = True
+        ai.stand_pass(w, AiGroup((1, 0), [h.id]))
+        assert (h.ai.target == m.id) is seen, dx

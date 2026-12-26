@@ -230,6 +230,25 @@ def game_options(opts, s):
                                health_bars=s.show_health, flying_damage=s.flying_damage)
 
 
+def adopt_options(s, ui, ordering):
+    """The stored options whose live copy the Ctrl keys flip (formation, retreat, auto-cast, day / night, message colours) into the game's state."""
+    t = ui.toggles
+    ordering.formation, t.retreat, t.autocast, t.day_night, t.colours = s.formation, s.retreat, s.autocasting, s.day_night, int(s.message_colours)
+    ui.messages.alternative = bool(t.colours)
+
+
+def store_options(s, options, ui, ordering):
+    """The reverse: what the Ctrl keys changed goes back to the settings.  In the exe both are one variable (the registry writer `0x441372` takes the globals
+    `0x622768` / `0x622770` / `0x622818` / `0x62277c` and the client fields `+0xab0`-`+0xabc` the keys write, CONFIRMED), so the options window shows
+    the keys' state and the exit saves it.  True when something changed."""
+    t = ui.toggles
+    new = dict(formation=ordering.formation, retreat=t.retreat, autocasting=t.autocast, day_night=bool(t.day_night), message_colours=bool(t.colours),
+               smoothing=options.smoothing, show_health=options.health_bars, flying_damage=options.flying_damage)
+    changed = any(getattr(s, k) != v for k, v in new.items())
+    s.__dict__.update(new)
+    return changed
+
+
 def party_option_commands(player_id, s, formation, retreat, autocast, always=False):
     """The party options as messages `0x46` sub 1 / 2 / 3 (`FUN_0041a4ef`, `0x41a617`, `0x41a5b9`, in the exe's order). The game start sends all three
     unconditionally (`FUN_0048c8a3` `0x48cb3e`-`0x48cb7a`, CONFIRMED: `always=True`; the retreat message also rewrites the wimpy / withdraw HP of monsters the
@@ -310,7 +329,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
     ordering.unit_fn = lambda e: e in world.units
     ordering.scroll_fn = lambda uid, spell: scroll_index(world.units.get(uid), spell)
     if settings is not None:
-        ordering.formation, ui.toggles.retreat, ui.toggles.autocast = settings.formation, settings.retreat, settings.autocasting
+        adopt_options(settings, ui, ordering)
     caches = Caches(SurfaceCache(terrain_view), SpriteCache(assets))
     ticks = TickClock(tick_period_ms(speed), pygame.time.get_ticks())
     was_frozen = False
@@ -380,6 +399,8 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
             elif ev.type == pygame.KEYDOWN and ev.key in OPTION_KEYS and ev.mod & pygame.KMOD_CTRL:
                 if ui.option_key(OPTION_KEYS[ev.key], pygame.time.get_ticks()) and ev.key == pygame.K_w:
                     queue.put(SetRetreatMode(player_id, ui.toggles.retreat))       # FUN_0041a4ef: message 0x46 sub 1
+                elif ev.key == pygame.K_n:
+                    terrain_view.set_time_flow(ui.toggles.day_night, world.tick)   # FUN_0041d3b9(1): the light is recomputed at once
                 elif ev.key == pygame.K_u:
                     queue.put(SetAutoCast(player_id, ui.toggles.autocast))         # FUN_0041a5b9: message 0x46 sub 3
             elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_f and ev.mod & pygame.KMOD_CTRL:
@@ -584,6 +605,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
             from engine.audio import settings as settings_mod
             from .optionsview import default_services, run_options
             settings = settings if settings is not None else settings_mod.load()
+            store_options(settings, options, ui, ordering)      # the window shows what the Ctrl keys changed
             services = dataclasses.replace(option_services or default_services(audio),
                                            music=lambda name: audio.start_mission(music_zones, camera) if audio is not None else None)
             before = dataclasses.replace(settings)
@@ -594,7 +616,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                 options = game_options(options, settings)
                 for cmd in party_option_commands(player_id, settings, ordering.formation, ui.toggles.retreat, ui.toggles.autocast):
                     queue.put(cmd)
-                ordering.formation, ui.toggles.retreat, ui.toggles.autocast = settings.formation, settings.retreat, settings.autocasting
+                adopt_options(settings, ui, ordering)
                 terrain_view.set_time_flow(settings.day_night, world.tick)
                 if settings.game_speed != before.game_speed:
                     ticks = TickClock(tick_period_ms(settings.game_speed), pygame.time.get_ticks())
@@ -605,6 +627,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
         if max_frames is not None and frames >= max_frames:
             break
     gc.unfreeze()
+    sim.options_changed = settings is not None and store_options(settings, options, ui, ordering)
     if audio is not None:
         if ui.quit == "victory":
             audio.stop_music()                                  # `0x48da92`: victory tears the mission down, the music stops hard

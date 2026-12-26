@@ -18,3 +18,22 @@ def test_options_ok_sends_only_changes():
     s = Settings()
     assert party_option_commands(1, s, 1, 0, 0x19) == []
     assert [type(c) for c in party_option_commands(1, s, 2, 0, 0x08)] == [SetFormation, SetAutoCast]
+
+
+def test_ctrl_keys_and_the_stored_options_are_one_state():
+    from types import SimpleNamespace as NS
+
+    from engine.backend_pygame.window import adopt_options, game_options, store_options
+    from engine.ui.messages import OptionToggles
+    from engine.view.drawlist import DrawOptions
+    s = Settings(day_night=False, message_colours=True, formation=2, retreat=1)
+    ui, ordering = NS(toggles=OptionToggles(), messages=NS(alternative=False)), NS(formation=1)
+    adopt_options(s, ui, ordering)
+    assert ui.messages.alternative and not ui.toggles.day_night and (ordering.formation, ui.toggles.retreat, ui.toggles.autocast) == (2, 1, 0x19)
+    options = game_options(DrawOptions(), s)
+    assert store_options(s, options, ui, ordering) is False                          # nothing pressed
+    texts = NS(line=str)
+    for k in "wncu":
+        ui.toggles.press(k, texts, texts)
+    assert store_options(s, options, ui, ordering) is True
+    assert (s.retreat, s.day_night, s.message_colours, s.autocasting) == (2, True, False, 0x39)
