@@ -269,7 +269,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
     (`menu`, `windows`, `victory`, `defeat`, `load` with `ui.load_file`; None = the window was closed).  `settings`: the stored `Settings` the in-game options windows edit (None = the file);
     `option_services`: their `Services` (None = `optionsview.default_services(audio)`).  The menu's Game / Sound Options entries open them (`ui.options_request`).
     `file_shell`: the shell (a slot folder and a mission codec): the menu's Save / Load entries are enabled and open the shell's windows over the frozen frame
-    (`ui.file_request`, `fileview.run_file_dialog`); a chosen Load ends the loop with `ui.quit == "load"` and `ui.load_file` (L10e-B)."""
+    (`ui.file_request`, `fileview.run_file_dialog`), and the info panel starts in the shell's mode (`Shell.panel`); a chosen Load ends the loop with `ui.quit == "load"` and `ui.load_file` (L10e-B)."""
     options, debug = options or DrawOptions(), debug or DebugFlags()
     layout = layout or Layout.for_size(camera.view_w + 160, camera.view_h)
     screen = ensure_display(*layout.size)
@@ -280,7 +280,8 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
     iface = Interface(layout, art)
     cursors = CursorSprites(fs)
     info_picture = info_picture_fn(assets)
-    ui = make_game_ui(assets, layout, world, player_id, mission_id, trace, hero_name, knowledge=knowledge)
+    ui = make_game_ui(assets, layout, world, player_id, mission_id, trace, hero_name, knowledge=knowledge,
+                      panel=file_shell.panel if file_shell is not None else None)
     ui.doll_mask = lambda u: iface.panels.doll_mask(world, u)
     texts, messages = ui.main, ui.messages
     panel = MinimapPanel.from_layout(minimap.geometry, layout) if minimap else None

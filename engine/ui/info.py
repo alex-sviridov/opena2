@@ -30,6 +30,21 @@ HEALTH = 0x13                           # main.txt "Health"
 NO_UNITS, UNITS = 0x2F, 0x31            # "No units" "selected" / "Units" "selected:"
 
 
+class PanelMode:
+    """The info panel's mode flag `+0x70`: one per run of the program (the window is built once, `0x483129`), so a mission's choice shows in the
+    next inn and the next mission (ui-layout 11.1).  Not saved."""
+
+    def __init__(self):
+        self.mode = MODE_PICTURE                # the constructor's 1 (`0x4ae0d9`)
+
+    @property
+    def text(self):
+        return self.mode == MODE_TEXT
+
+    def toggle(self):
+        self.mode = MODE_PICTURE if self.text else MODE_TEXT
+
+
 @dataclass(frozen=True)
 class Row:
     text: str

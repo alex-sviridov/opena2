@@ -602,7 +602,7 @@ def test_render_each_inn_and_play_the_dialogue_with_the_real_text(town):
     click(sh, cur.point_of("figure", 0))
     px = scene_screenshot(cur.scene(), (640, 480), painter)
     Image.fromarray(np.asarray(px, np.uint8)).save(OUT / ("inn_%d_sel.png" % town))
-    cur.info_text = True                            # the info panel's text mode: the hero's rows (name, attributes, Sight, Weight ...)
+    sh.panel.toggle()                               # the info panel's text mode: the hero's rows (name, attributes, Sight, Weight ...)
     ops = cur.scene().ops
     assert any(getattr(o, "text", "") == "Sight" for o in ops)
     px = scene_screenshot(cur.scene(), (640, 480), painter)
@@ -680,6 +680,30 @@ def test_left_sheet_shows_every_detail7_row_for_every_person_world_free():
                 assert ((0x48, 0x12) in ys) == (p.kind == "merc"), (chapter, town, p.kind, p.a, p.template.kind, p.template.name)
                 seen += 1
     assert seen > 20
+
+
+def test_the_inn_opens_in_the_mode_the_last_mission_or_inn_left():
+    from engine.shell import Shell
+    from engine.ui import GameUi, Layout, MainText
+    from engine.ui import info
+    from test_engine_death import hero, world
+
+    w = world()
+    hero(w, 2, 5, 5)
+
+    def mission(size):
+        return GameUi(Layout.for_size(*size), w, 1, MainText(), MainText(), MainText(), panel=sh.panel)
+
+    sh, _ = shell_in_inn(2, 60)
+    inn = sh.current
+    assert inn.info_text is False
+    ui = mission((640, 480))
+    ui.toggle_mode()
+    assert inn.info_text is True                            # the same flag: no copy at the mission's end
+    assert mission((800, 600)).panel_mode == info.MODE_TEXT        # and the next mission
+    big = mission((1024, 768))                              # 1024x768: a mission writes the picture mode for good
+    assert big.panel_mode == info.MODE_PICTURE and inn.info_text is False
+    assert Shell(None).panel is not sh.panel                # one per run
 
 
 def test_info_panel_mode_button_toggles_text_mode_with_the_click_sound():

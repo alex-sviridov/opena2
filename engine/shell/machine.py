@@ -77,6 +77,8 @@ class Shell:
         self._scene_globals = None              # `engine.townscene.Globals`: the exe's process-global scene counters (`scene_globals`)
         self.mouse = None                       # the last pointer position the shell saw (the map starts its hover from it)
         self.mission_session = None             # the running mission's session (set by the game screen: the mission menu's Save writes its world)
+        from engine.ui.info import PanelMode
+        self.panel = PanelMode()                # the info panel's picture / text flag, shared by the missions and the inn
         self.view = (0, 0)                      # the mission camera at the last Save click (the backend sets it; `View/X`, `View/Y` of the client state)
         self.campaign = None                    # the running single-player campaign (`engine.campaign.CampaignGame`), made by `chargen`
         self.slots = slots                      # `engine.saveslots.SaveSlots` (the saved-game folder; None = no saves: the Load button stays disabled, Save writes nothing)

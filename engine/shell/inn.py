@@ -70,6 +70,11 @@ class Inn(Screen):
         return self.shell.town_core()
 
     # -- enter / exit ---------------------------------------------------------------------------------------------------------------
+    @property
+    def info_text(self):
+        """The info panel is in text mode: the flag `+0x70` as a mission or an earlier inn left it (`Shell.panel`)."""
+        return self.shell.panel.text
+
     def enter(self, **params):
         sh = self.shell
         core = self.core
@@ -92,7 +97,6 @@ class Inn(Screen):
                 self.assets = None
         self.state = I.InnState(sh.campaign, core.town, types="auto" if self.assets is not None else None)
         self.hover = self.pressed = None
-        self.info_text = False                          # the info panel's mode flag `+0x70` (ctor 1 = picture; mission run-time state is not carried: INFERRED default)
         self.dialogue = None
         self.wrap = Wrapper(sh)
         self.clock = self.stamp = 0                      # ms; `0x6275c8` the shared frame-step stamp
@@ -261,7 +265,7 @@ class Inn(Screen):
                 return None
             if h[0] == "mode" and down == h:                 # `0x4aebc8` `0x4aef0a`: mode & 0x600 == 0 (the inn is mode 4) -> message `0x412`: sound id 1 (prio 0xdc), `+0x70` toggles
                 self.shell.play(CLICK_UI)
-                self.info_text = not self.info_text
+                self.shell.panel.toggle()
                 return None
             if h[0] == "figure" and (down is None or down[0] in ("figure", "arrow")):    # `0x49a197` -> `0x49a347`: the release re-runs the hit test at its own point; a press elsewhere does not matter
                 self._apply(self.state.figure_release(h[1]))

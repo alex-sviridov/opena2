@@ -31,7 +31,6 @@ from both places when answered).
 ## Town mode
 
 - Town scenes ([town-scenes 8](engine/town-scenes.md#8-open-questions), starting routine `0x41d15e` story window): the scene's NPC click opens the story window (`engine/shell/storywin.py`, page 1 voiced, Ok pages; speakers = roster heroes / dummy doll only, the scene has no person list).
-- Hero panels ([town-inn 6](engine/town-inn.md#6-l7-round-rea-0x497adf-0x499783), narrowed, needs a run of the exe): whether the info panel's mode flag toggled with Tab in a mission is what the next inn shows (the exe keeps `+0x70` across; the engine's inn always opens in picture mode).
 
 ## Triggers and scenario
 

@@ -31,7 +31,8 @@ class GameUi:
     """`main` / `dialogs` / `unit_names`: `MainText` objects (`.line(i)`, `.lines`); `mission_text`: the whole `mission<id>.txt` or None."""
 
     def __init__(self, layout, world, player_id, main, dialogs, unit_names, mission_text=None, trace=False, hero_name="Hero",
-                 messages=None, know_all=False, knowledge=None, camp=None, wrap=None, patch=None, building_names=None):
+                 messages=None, know_all=False, knowledge=None, camp=None, wrap=None, patch=None, building_names=None,
+                 panel=None):
         self.layout, self.world, self.player_id = layout, world, player_id
         self.main, self.dialogs, self.unit_names = main, dialogs, unit_names
         self.building_names = building_names if building_names is not None else MainText()      # building.txt (structure names)
@@ -44,7 +45,9 @@ class GameUi:
         self.messages = messages if messages is not None else MessageLine()
         self.modals = modal.ModalStack()
         self.camp = camp or campaign_mod.Campaign()
-        self.panel_mode = info.MODE_PICTURE
+        self.panel = panel if panel is not None else info.PanelMode()        # the info panel's mode flag; the shell's one outlives the mission
+        if layout.text_in_extra:
+            self.panel.mode = info.MODE_PICTURE     # 1024x768: the mission's draw writes the flag (`0x4af46d`), so the picture stays afterwards too
         self.book = SpellBookWindow(layout)        # the spell book window (bottom bar id 3), closed at the start (ui-layout 11.12)
         self.chat = ChatLine(layout)               # the chat input line (strip 0x4b0), closed at the start (ui-layout 11.5)
         self.cheat_level = 0                       # the player's `+0xa78` byte; `#show map` needs > 0x32 (origin: a typed cheat-code line, ui-layout 11.5; the engine default is off)
@@ -158,6 +161,10 @@ class GameUi:
         return True
 
     @property
+    def panel_mode(self):
+        return self.panel.mode
+
+    @property
     def shown_mode(self):
         """The info panel's mode as drawn: forced to the picture when window 8 holds the text (1024x768: `FUN_004af3bf` sets `+0x70 = 1`)."""
         return info.MODE_PICTURE if self.layout.text_in_extra else self.panel_mode
@@ -166,7 +173,7 @@ class GameUi:
         """The panel's mode button / TAB (message `0x412`; ignored while window 8 holds the text, `FUN_004ae89e`)."""
         if self.layout.text_in_extra:
             return
-        self.panel_mode = info.MODE_TEXT if self.panel_mode == info.MODE_PICTURE else info.MODE_PICTURE
+        self.panel.toggle()
 
     def show_story(self, sec):
         """Open the story window for the section text `sec` (11.5): the hero flags and the unit tests come from the world."""
