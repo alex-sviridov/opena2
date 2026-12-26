@@ -61,6 +61,7 @@ class GameUi:
         self.pack.on_money = self.open_gold
         self.gold_dialog = None                    # the amount dialog of the money cell, built at its first opening
         self.measure = lambda text: 6 * len(text)  # the pixel width of a text in font1 (the backend passes the real one)
+        self.capture_release = None                # () -> None: the left release of a world press still held, run after a bar toggle (`0x40c2d4`, `0x40c34d`); the loop supplies it
         self.commands = []                         # commands of the dialogs; the loop takes them (`take_commands`)
         self.doll_mask = None                      # (unit) -> the 240x160 hit mask of its paper doll (ids slot + 1, 0 none); the backend supplies it
         self.quit = None                        # a QUIT_REASONS value once the player left the mission
@@ -378,11 +379,19 @@ class GameUi:
         self.pack.toggle()
         self.book.inventory_open = self.pack.open
         self.sound(S_IBOOK)                     # `0x41adc2` / `0x41ae4f`
+        self._release_capture()
 
     def toggle_book(self):
         """Message `0x40f` (`FUN_0041af4a` open / `FUN_0041b077` close)."""
         self.book.toggle()
         self.sound(S_IBOOK)
+        self._release_capture()
+
+    def _release_capture(self):
+        """The tail of both messages (`0x40c2f2`, `0x40c36b`, CONFIRMED; ui-layout 5.1): with a left capture of the world open (`mgr+0x9c`) the toggle, once done, ends it
+        like the button would: selection or order at the pointer, seen with the bar in its new state."""
+        if self.capture_release is not None:
+            self.capture_release()
 
     DEAD_HERO_HP = -0x28                        # `0x40cdaa`: `cmp word [hero+0x104], -0x28; jg`
 
@@ -394,15 +403,12 @@ class GameUi:
         if hero is not None and hero.hp <= self.DEAD_HERO_HP:
             return
         if not self.pack.open and not self.book.open:
-            self.pack.open_pack()
-            self.book.open_book()
-            self.book.inventory_open = True
-            self.sound(S_IBOOK)
-            self.sound(S_IBOOK)                 # both windows open: the two messages each play it
+            self.toggle_pack()                  # a held world press is released here, before the book opens
+            self.toggle_book()
             return
         if self.pack.open:
             self.toggle_pack()
-        if self.book.open:
+        if self.book.open:                      # asked again after the first message: its release may have cast, which closed the book
             self.toggle_book()
 
     # -- the pack, the carried item ----------------------------------------------------------------------------------------------------

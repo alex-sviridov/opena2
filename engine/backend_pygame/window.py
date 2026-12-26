@@ -353,6 +353,28 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                 return
         panel.center_camera(camera, *pos)
 
+    def world_release(pos):
+        """The left release of a world press (`0x40c5d1`): the pointer was clipped to the view (`FUN_0048acbc`), the picks are those of the last frame."""
+        pos = clip_to(layout.viewport, pos)
+        mods = modifiers()
+
+        def dispatch():
+            picks = items.hover_picks
+            if ui.book.contains(pos) or ui.pack.contains(pos) or ui.pack.carried is not None:
+                cursor = CursorState.DEFAULT                    # the overrides of the chooser (`0x40bb2b`, `0x40bb6d`, `0x40bb96`): no order over a bar
+            else:
+                cursor = choose_cursor(cursor_input(world, camera, layout, picks, pos, player_id, projection, ordering.pending, mods, assets=assets,
+                                                    book_slot=ordering.open_book_slot()), state)
+            return (cursor, *click_target(world, camera, layout, picks, pos, projection))
+
+        for c in ordering.world_release(selecting, pos, mods[2], dispatch):
+            queue.put(c)
+
+    def capture_release():
+        if selecting.corner is not None:
+            world_release(pointer if pointer is not None else selecting.corner)
+
+    ui.capture_release = capture_release
     if audio is not None:
         audio.start_mission(music_zones, camera)
     gc.collect()
@@ -361,6 +383,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
     pending_options, pending_file, backdrop = None, None, None
     if file_shell is not None and file_shell.slots is not None:
         ui.files = (True, file_shell.slots.any_saves())
+    pointer = None                              # the pointer at the last mouse event (`mgr+0x10`), where a bar toggle releases a held press
     state = CursorState.DEFAULT                 # the cursor of the previous frame (a pending mode without a cursor keeps it)
     while running:
         if frame_hook is not None:
@@ -369,6 +392,8 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
         for ev in pygame.event.get():
             if audio is not None and audio.handle_event(ev):
                 continue                                        # the music track ended: the next one started
+            if ev.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+                pointer = ev.pos
             if ev.type == pygame.QUIT:
                 running = False
             elif ev.type == pygame.KEYUP and ev.key in KEYS:
@@ -461,14 +486,14 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                 else:
                     right_in_view = layout.viewport.contains(*ev.pos)
                     ordering.right_press()
-            elif ev.type == pygame.MOUSEMOTION and ev.buttons[0] and not ui.frozen and layout.bar_panel.rect.contains(*ev.pos):
+            elif ev.type == pygame.MOUSEMOTION and ev.buttons[0] and selecting.corner is None and layout.bar_panel.rect.contains(*ev.pos):
                 cmd = ui.bar_press(ev.pos, ordering, bool(ordering.slot_mask()))        # `FUN_004adb35`: a move with the left button held is a press
                 if cmd is not None:
                     queue.put(cmd)
             elif ev.type == pygame.MOUSEMOTION and ev.buttons[0] and selecting.corner is None and ui.pack.carried is None and ui.pack_mouse_move(ev.pos, True, bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)):
                 pass                                            # a cell / a doll layer picked up (`0x4a3a1d`, `0x4af120`)
-            elif ev.type == pygame.MOUSEMOTION and (ev.buttons[0] or ev.buttons[2]) and ui.book.contains(ev.pos):
-                ui.book_mouse_move(ev.pos, ev.buttons[0], ev.buttons[2], ordering)         # `0x4c77a2`
+            elif ev.type == pygame.MOUSEMOTION and (ev.buttons[0] and selecting.corner is None or ev.buttons[2]) and ui.book.contains(ev.pos):
+                ui.book_mouse_move(ev.pos, ev.buttons[0] and selecting.corner is None, ev.buttons[2], ordering)         # `0x4c77a2`
             elif ev.type == pygame.MOUSEMOTION and panel and ev.buttons[0] and panel.dragging:
                 minimap_left(ev.pos)
             elif ev.type == pygame.MOUSEMOTION and panel and ev.buttons[2] and panel.right_dragging:
@@ -500,27 +525,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                 elif panel and panel.dragging:
                     panel.release()
                 else:
-                    mods = modifiers()
-                    cmd = None
-                    if selecting.corner is not None:
-                        ev = pygame.event.Event(ev.type, pos=clip_to(layout.viewport, ev.pos), button=ev.button)   # the pointer was clipped to the view (`FUN_0048acbc`)
-                    if ordering.is_order_click(selecting.corner, ev.pos):
-                        picks = items.hover_picks
-                        ci = cursor_input(world, camera, layout, picks, ev.pos, player_id, projection,
-                                          ordering.pending, mods, assets=assets, book_slot=ordering.open_book_slot())
-                        cell, hover_unit = click_target(world, camera, layout, picks, ev.pos, projection)
-                        what, cmd = ordering.release(choose_cursor(ci, state), cell, hover_unit)
-                        if what == "select":
-                            cmd = selecting.release(*ev.pos, shift=mods[2])
-                            if cmd is not None:
-                                ordering.clear_pending()
-                        selecting.corner = None
-                    else:
-                        cmd = selecting.release(*ev.pos, shift=mods[2])
-                        if cmd is not None:
-                            ordering.clear_pending()           # FUN_00417986 resets the mode (0x417e86)
-                    for c in (cmd if isinstance(cmd, tuple) else () if cmd is None else (cmd,)):
-                        queue.put(c)
+                    world_release(ev.pos)                       # nothing when a bar toggle already released the press (`0x40c5d1` tests `mgr+0x9c`)
         for c in ui.take_commands():
             queue.put(c)
         if ui.gold_dialog is not None:

@@ -30,7 +30,7 @@ panel, inventory/spellbook), and calls the **view's own virtual handlers** only 
 `0x40e` / `0x40f` are **not** mouse messages: the keyboard handler `0x40ccb6` sends them for `I`/`~`/space (`0x40e`) and
 `B`/`Q`/space (`0x40f`) to toggle the inventory and spellbook windows (`FUN_0041ae4f/41adc2`, `41b077/41af4a`); only as a
 side effect, if a left-button capture is still open (`mgr+0x9c`), `0x40c2d4`/`0x40c34d` close it exactly like a release
-(`427501`, `48ad61`, `40b2b8`, `4175c7`). Press `I` while holding the left button = a release at the stored point.
+(`427501`, `48ad61`, `40b2b8`, `4175c7`). Press `I` while holding the left button = a release at the stored point, after the toggle (built; per drag kind: [ui-layout 5.1](ui-layout.md)).
 
 ### 1.2 What a left release does: `FUN_004175c7` (CONFIRMED, asm)
 

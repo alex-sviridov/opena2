@@ -286,7 +286,7 @@ def test_c_opens_the_book_with_the_cast_mode_and_leaving_the_mode_closes_it():
     assert o.pending != CAST and not w.open                                   # any other mode closes it (0x418a2e)
     o.key("c")
     assert w.open
-    o.release(None, None, False)                                              # the left release resets the mode and closes it (0x41791a)
+    o.release(S.CAST, None, False)                                              # the left release resets the mode and closes it (0x41791a)
     assert o.pending == 0 and not w.open
     o.key("c")
     assert o.right_release() is None and not w.open and o.pending == 0       # right click: 0x416388 closes it too
@@ -314,7 +314,7 @@ def test_opening_by_hand_with_the_cast_mode_armed_by_an_f_key_still_closes_on_re
     o.fkey(4)
     w.toggle()
     assert w.open and o.pending == CAST
-    o.release(None, None, False)
+    o.release(S.CAST, None, False)
     assert not w.open
 
 

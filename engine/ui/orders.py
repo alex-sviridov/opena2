@@ -70,7 +70,11 @@ class OrderInput:
             self.book.pending_changed(old, mode)
 
     def clear_pending(self):
+        """The mode ends with a selection (`0x417e86`) or with a release that cast nothing (`0x41792b`): the selected scroll is forgotten (`FUN_004c7287`), an open
+        spell book **stays open** (CONFIRMED: only the cast branch reaches the close at `0x417926`)."""
+        book, self.book = self.book, None
         self.pending = 0
+        self.book = book
 
     def update(self):
         """Per frame: a selection that became empty (its objects died) clears the mode (0x40be67, INFERRED trigger)."""
@@ -231,9 +235,10 @@ class OrderInput:
         id orders an attack (`AttackUnit`, cmd 0x19), over nothing a walk.  Own non-structure selection only (the
         cursor guarantees it for move/swarm/attack; checked again here).  Resets the pending mode."""
         if cursor is S.SELECT:
-            self.pending = 0
+            self.clear_pending()
             return "select", None
         cmd = None
+        cast = cursor is S.CAST and (self.spell or self.slot >= 0)      # the branch that ends at `0x41790b`: in mode 5 it closes the open book
         sel = tuple(self.selection_fn())
         movable = self.state_fn() == "own" and sel and cell is not None
         if cursor is S.MOVE or (cursor is S.ATTACK and not hover_unit):
@@ -260,7 +265,10 @@ class OrderInput:
         elif cursor is S.DEFEND and self.state_fn() == "own" and sel and isinstance(hover_unit, int) and not isinstance(hover_unit, bool):
             cmd = Defend(self.player_id, sel, hover_unit)       # cmd 0x1b on the hovered unit (FUN_00418fc1); patrol (mode 8) is unreachable in the exe
             self.last_target = hover_unit
-        self.pending = 0
+        if cast:
+            self.pending = 0
+        else:
+            self.clear_pending()            # `0x41792b`: also after the default cursor, which orders nothing
         return "order", cmd
 
     def _cast_release(self, sel, cell, hover):
@@ -295,6 +303,23 @@ class OrderInput:
             return True
         slot = spellbook.slot_of_spell(spell)
         return slot is not None and (self.mask_fn() >> slot) & 1 == 1
+
+    def world_release(self, selecting, pos, shift, dispatch):
+        """The left release of a world press at `pos` (`FUN_004175c7`; `selecting`: the `SelectionInput` whose `corner` is the capture `mgr+0x9c`): a drag or a click with
+        nothing selected selects, a click with a selection goes by the cursor.  `dispatch()` -> (cursor, cell, hovered) at `pos`, asked only for the latter.  One path
+        for the button (`0x40c5d1`) and for a bar toggled meanwhile (`0x40c2d4`, `0x40c34d`).  The capture is closed; without one nothing happens.  Returns the commands."""
+        if selecting.corner is None:
+            return ()
+        if self.is_order_click(selecting.corner, pos):
+            what, cmd = self.release(*dispatch())
+        else:
+            what, cmd = "select", None
+        if what == "select":
+            cmd = selecting.release(*pos, shift=shift)
+            if cmd is not None:
+                self.clear_pending()                    # `FUN_00417986` resets the mode (`0x417e86`)
+        selecting.corner = None
+        return cmd if isinstance(cmd, tuple) else () if cmd is None else (cmd,)
 
     # -- right button -------------------------------------------------------------------------------------
     def right_press(self):
