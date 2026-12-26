@@ -146,6 +146,7 @@ class Effect:
     flags: int = 0
     value: int = 0
     tag: int = 0
+    damage: Optional[bytes] = None      # the 0x18-byte attack record `+0x48` of the derived class `Effect_DirectDamage` (`FUN_0051c68d`), None = a plain effect
 
     @staticmethod
     def read(r):
@@ -159,6 +160,14 @@ class Effect:
         w.u8(self.flags)
         w.u32(self.value)
         w.u16(_u16(self.tag))
+        if self.damage is not None:
+            if len(self.damage) != 0x18:
+                raise ValueError("attack record: 0x18 bytes")
+            w.raw(self.damage)
+
+    @property
+    def mfc_class(self):
+        return C_EFFECT if self.damage is None else C_DAMAGE
 
 
 @dataclass
@@ -188,7 +197,7 @@ class Item:
 
     def write(self, w):
         self.base.write(w)
-        write_list(w, self.effects, lambda w_, e: w_.object(e, C_EFFECT, e.write))
+        write_list(w, self.effects, lambda w_, e: w_.object(e, e.mfc_class, e.write))
         w.u16(_u16(self.code))
         w.u16(_u16(self.count))
         w.u8(self.group)
@@ -390,7 +399,7 @@ class Unit:
 
     def write_body(self, w):
         self.base.write(w)
-        write_list(w, self.effects, lambda w_, e: w_.object(e, C_EFFECT, e.write))
+        write_list(w, self.effects, lambda w_, e: w_.object(e, e.mfc_class, e.write))
         write_cells(w, self.list1c8)
         write_cells(w, self.list1e4)
         for blk, n in ((self.blk_a6, 0x18), (self.blk_be, 0x16), (self.blk_114, 0x18), (self.blk_d4, 0x40), (self.mover, 0xB4), (self.brain, 0xB8)):
@@ -515,7 +524,12 @@ class SpellEffectObj:
         for name, code in EFFECT_TAILS[self.kind]:
             v = self.tail.get(name, None if code == "o" else 0)
             if code == "o":
-                w.object(v, C_UNIT, _no_new_object)
+                if isinstance(v, Effect):
+                    w.object(v, v.mfc_class, v.write)
+                elif isinstance(v, SpellEffectObj):
+                    w.object(v, MfcClass(v.kind), v.write_body)
+                else:
+                    w.object(v, C_UNIT, _no_new_object)
             elif code == "p":
                 w.u32(v)
             elif code == "b":
@@ -820,6 +834,7 @@ class Mission:
 # --- the class table (6.4, 6.10) --------------------------------------------------------------------------------------------------------
 
 C_PLAYER, C_UNIT, C_HUMANOID, C_ITEM, C_EFFECT, C_SPELL = (MfcClass(n) for n in ("Player", "Unit", "Humanoid", "Item", "Effect", "Spell"))
+C_DAMAGE = MfcClass("Effect_DirectDamage")
 C_SACK, C_BUILDING, C_SPELLEFFECT, C_CASTER = (MfcClass(n) for n in ("Sack", "Building", "SpellEffect", "VirtualCaster"))
 
 
@@ -837,6 +852,11 @@ def _load_item(o, r):
 
 def _load_effect(o, r):
     _fill(o, Effect.read(r))
+
+
+def _load_damage(o, r):
+    _fill(o, Effect.read(r))
+    o.damage = r.raw(0x18)
 
 
 def _load_spell(o, r):
@@ -866,6 +886,7 @@ CLASSES = {
     "Humanoid": MfcClass("Humanoid", 1, _make_humanoid, _load_humanoid),
     "Item": MfcClass("Item", 1, Item, _load_item),
     "Effect": MfcClass("Effect", 1, Effect, _load_effect),
+    "Effect_DirectDamage": MfcClass("Effect_DirectDamage", 1, Effect, _load_damage),
     "Spell": MfcClass("Spell", 1, Spell, _load_spell),
     "Sack": MfcClass("Sack", 1, SackObj, lambda o, r: o.read_body(r)),
     "Building": MfcClass("Building", 1, BuildingObj, lambda o, r: o.read_body(r)),

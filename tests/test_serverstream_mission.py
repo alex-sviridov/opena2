@@ -338,6 +338,23 @@ def test_derived_carrier_classes_round_trip_with_their_own_tails():
     assert kinds[2][1]["o4c"] is None and kinds[2][1]["h50"] == 7
 
 
+def test_a_carrier_brings_its_effect_object():
+    """The effect a carrier applies is a new object at the carrier: a plain `Effect` or an `Effect_DirectDamage` with its attack record; a missile brings the carrier it delivers (saves.md 6.12)."""
+    s = synthetic()
+    s.loaded, s.mission = 1, mission()
+    base = lambda k: SS.Base(B.position_raw(k, k), 0x30 + k, 6, 0, 0, 0, 0, 0x4100 + k, 0x500)
+    burn = SS.Effect(base(1), 0, 1, 0, 3, bytes(range(0x18)))
+    curse = SS.Effect(base(2), 7, 1, 0x640005, 9)
+    wall = SS.SpellEffectObj(base(3), 0, 1, "AreaEffect", {"b4c": 1, "b4d": 2, "b4e": 0, "b4f": 0, "h50": 99, "o48": burn})
+    point = SS.SpellEffectObj(base(4), 0, 1, "PointEffect", {"o4c": curse, "p48": 0x4321})
+    s.mission.effects = [wall, SS.SpellEffectObj(base(5), 0, 1, "SpellTransport", {"o48": point, "o4c": None, "h50": 7})]
+    raw = s.pack()
+    t = SS.ServerStream.parse(raw)
+    assert t.mission_raw == b"" and t.pack() == raw
+    a, m = t.mission.effects
+    assert a.tail["o48"] == burn and m.tail["o48"].tail["o4c"] == curse and curse.damage is None
+
+
 def test_unit_block_layouts_name_the_armour_and_bonus_fields():
     be = B.BLK_BE.encode(defence=-5, absorb=3, prot2=7, res5=40)
     assert B.BLK_BE.get(be, "defence") == -5 and be[0x04 + 4] == 7 and be[0x15] == 40
