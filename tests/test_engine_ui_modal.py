@@ -59,6 +59,38 @@ def test_the_options_entries_close_the_menu_and_ask_the_backend_for_their_window
     assert ui.options_request == "sound" and not ui.frozen
 
 
+class Tips:
+    """Stand-in of `shell/tipswin.TipsWindow`: Close at x < 10, the check box at x < 20 of its rect."""
+    def __init__(self, rect):
+        self.rect, self.checked = rect, True
+
+    def hit(self, x, y):
+        dx = x - self.rect[0]
+        return "close" if 0 <= dx < 10 else "tips" if 10 <= dx < 20 else None
+
+    def toggle(self):
+        self.checked = not self.checked
+        return self.checked
+
+
+def test_a_tips_value_opens_the_tips_window_when_the_dialogue_ends():
+    text = "#event1\r\n<npc=623, part=1, tips:3>\r\nhello\r\n#tips3\r\nUse the well.\r\n#\r\n"
+    ui, w = make(mission=text)
+    ui.make_tips = Tips
+    ui._story(1)
+    assert ui.tips is None
+    ui.apply(("story_next",))
+    v = ui.layout.viewport
+    assert not ui.frozen and ui.tips.rect == (v.x + 10, v.y + 20, 360, 168) and ui.tips_text == "Use the well."
+    assert not ui.tips_press((v.x + 200, v.y + 60)) and not ui.tips_release((v.x + 200, v.y + 60))        # the body leaves the mouse to the view
+    assert ui.tips_press((v.x + 22, v.y + 60)) and ui.tips_release((v.x + 22, v.y + 60)) and not ui.tips_on
+    assert ui.tips_press((v.x + 12, v.y + 60)) and ui.tips_release((v.x + 200, v.y + 60)) and ui.tips is not None     # released beside it
+    assert ui.tips_press((v.x + 12, v.y + 60)) and ui.tips_release((v.x + 12, v.y + 60)) and ui.tips is None
+    ui._story(1)
+    ui.apply(("story_next",))
+    assert ui.tips is None                                                       # the option is off now (`0x622774`)
+
+
 def test_quest_objectives_window_lists_the_known_sub_objectives():
     text = ("#briefing\r\nFind the sword.\r\nCome back.\r\n#subobjective0\r\nTalk to the elder.\r\n#subobjective1\r\nHidden goal.\r\n"
             "#subobjective2\r\nSave the smith.\r\n#subobjective3\r\nKill the ogre.\r\nTake its club.\r\n#event1\r\n")

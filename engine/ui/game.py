@@ -22,6 +22,7 @@ QUIT_REASONS = ("menu", "windows", "victory", "defeat", "load")
 # UI sound ids (sfx.reg, docs/engine/audio.md 2.5) and priorities: the UI always gets a voice (`0xdc`), the message line plays at 100
 S_CLICK00, S_CLICK01, S_IBOOK, S_CLICK04, S_MESSAGE, S_COMPLETE, S_FAILED = 1, 2, 7, 8, 15, 14, 16
 UI_PRIORITY, MESSAGE_PRIORITY = 0xDC, 0x64
+TIPS_RECT = (0xA, 0x14, 0x172, 0xBC)         # (l, t, r, b) in the view, `0x487fda`-`0x487fe6`
 CHAPTER_VAR, CHAPTER_END = 0x300, 0x78       # the scenario chapter variable and the value from which a won mission skips the complete window (`FUN_00493da0`)
 CHEAT_CODE_PREFIX, CHEAT_ON_LEVEL, CHEAT_ON_TEXT = "##Cowar", 0x6A, 0xDD     # the activation code (ctor `0x5674dc`, check `FUN_00567618`), `FUN_0053ddb0(0x6a)`, sub 5 lines 0xdd / 0xde
 CHEAT_TEXT, CHEAT_MS = 0xE1, 5000      # "Player" / "has succesfully entered a cheat code!" (main.txt lines 0xe1, 0xe2), `push 0x1388` at 0x40ea03
@@ -65,6 +66,10 @@ class GameUi:
         self.file_request = None                # "save" / "load": the menu asked for the Save / Load window (the backend runs it, `0x41a` / `0x418`)
         self.load_file = None                   # the file the Load window chose (quit reason "load")
         self.load_result = None                 # what `saveload.load_file` made of it (the next screen), loaded while the window was open
+        self.tips_on = True                     # TipsMode `0x622774` (the option "Tips"); the backend copies it from / to the settings
+        self.make_tips = None                   # (x, y, w, h) -> the tips window object (`shell/tipswin.py`); the backend supplies it
+        self.tips = None                        # the open tips window of a dialogue (child 0x10 of the view, message `0x45b`), its text and the armed part
+        self.tips_text, self.tips_pressed = "", None
         self.queue = []                         # story numbers waiting for the modal stack to empty (exe list 0x627170)
         self.bar = bar.BarWindow()              # the command bar's highlight state and press rules (11.2)
         self.pressed = None                     # (dialog, button index) under a held left button
@@ -215,7 +220,9 @@ class GameUi:
         elif kind == "story_next":
             top = self.modals.top
             if top is not None and top.story is not None and not modal.advance(top):
-                self.modals.pop()                   # no more pages: message 0x445 closes it (the `tips:` message 0x45b is not built)
+                self.modals.pop()                   # no more pages: message 0x445 closes it, after message 0x45b with the last `tips:` value
+                if top.story.tips:
+                    self.open_tips(top.story.tips)
         elif kind == "open":
             if action[1] == "endquest":
                 self.modals.push(modal.endquest_dialog(self.layout, self.dialog_text, self.world.mission_complete))
@@ -236,6 +243,35 @@ class GameUi:
         if not self.modals.frozen and self.queue:               # the queued story windows follow the last dialog
             self.show_queued()
         return action
+
+    # -- the tips window of a dialogue (message `0x45b`, `0x487f05`) -----------------------------------------------------------------
+    def open_tips(self, n):
+        """The section `#tips<n>` of the mission text in a tips window at (10, 20) of the view, in place of an older one; nothing with the option off.  The game runs on under it."""
+        if not self.tips_on or self.make_tips is None:
+            return
+        v = self.layout.viewport
+        l, t, r, b = TIPS_RECT
+        self.tips = self.make_tips((v.x + l, v.y + t, r - l, b - t))
+        self.tips_text, self.tips_pressed = story.section(self.mission_text or "", "tips%d" % n).strip("\r\n"), None
+
+    def tips_press(self, pos):
+        """A left press: True when it is on Close or the check box (the rest of the window leaves the mouse to the view)."""
+        self.tips_pressed = self.tips.hit(*pos) if self.tips is not None and not self.frozen else None
+        if self.tips_pressed is not None:
+            self.sound(S_CLICK01)
+        return self.tips_pressed is not None
+
+    def tips_release(self, pos):
+        """The release of such a press: Close removes the window (message `0x45a`, `0x48816e`), the check box writes TipsMode at once (`0x4df278`)."""
+        armed, self.tips_pressed = self.tips_pressed, None
+        if armed is None:
+            return False
+        if self.tips is not None and self.tips.hit(*pos) == armed:
+            if armed == "close":
+                self.tips = None
+            else:
+                self.tips_on = self.tips.toggle()
+        return True
 
     def show_queued(self):
         while self.queue and not self.frozen:

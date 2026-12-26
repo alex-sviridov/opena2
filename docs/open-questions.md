@@ -42,7 +42,6 @@ from both places when answered).
 ## Interface
 
 - Squad voice samples: see [audio](engine/audio.md).
-- Tips window of the mission message `0x45b` (`tips:`): the receiver builds it (rect (10, 20, 370, 188)); no install mission uses the tag, so not built (the town / shop / inn / chargen / new-game callers are all built). [ui-layout 11.5](engine/ui-layout.md#115-on-screen-messages)
 - Message list: quest-event lines (multiplayer only, no work).
 
 ## Rendering and engine

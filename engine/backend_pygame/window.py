@@ -235,14 +235,15 @@ def adopt_options(s, ui, ordering):
     t = ui.toggles
     ordering.formation, t.retreat, t.autocast, t.day_night, t.colours = s.formation, s.retreat, s.autocasting, s.day_night, int(s.message_colours)
     ui.messages.alternative = bool(t.colours)
+    ui.tips_on = s.tips
 
 
 def store_options(s, options, ui, ordering):
-    """The reverse: what the Ctrl keys changed goes back to the settings.  In the exe both are one variable (the registry writer `0x441372` takes the globals
+    """The reverse: what the Ctrl keys and the check box of a tips window changed goes back to the settings.  In the exe both are one variable (the registry writer `0x441372` takes the globals
     `0x622768` / `0x622770` / `0x622818` / `0x62277c` and the client fields `+0xab0`-`+0xabc` the keys write, CONFIRMED), so the options window shows
     the keys' state and the exit saves it.  True when something changed."""
     t = ui.toggles
-    new = dict(formation=ordering.formation, retreat=t.retreat, autocasting=t.autocast, day_night=bool(t.day_night), message_colours=bool(t.colours),
+    new = dict(formation=ordering.formation, retreat=t.retreat, autocasting=t.autocast, day_night=bool(t.day_night), message_colours=bool(t.colours), tips=ui.tips_on,
                smoothing=options.smoothing, show_health=options.health_bars, flying_damage=options.flying_damage)
     changed = any(getattr(s, k) != v for k, v in new.items())
     s.__dict__.update(new)
@@ -438,7 +439,9 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                 if cmd is not None:
                     queue.put(cmd)
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
-                if panel and panel.contains(*ev.pos):
+                if ui.tips_press(ev.pos):
+                    pass                                        # Close or the check box of a dialogue's tips window
+                elif panel and panel.contains(*ev.pos):
                     panel.dragging = True
                     minimap_left(ev.pos)
                 else:
@@ -483,6 +486,8 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                     if cmd is not None:
                         queue.put(cmd)
                 right_in_view = False
+            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and ui.tips_release(ev.pos):
+                pass
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
                 ui.book.left_up()
                 handled, cmds = ui.item_release(ev.pos, ordering) if panel is None or not panel.dragging else (False, ())

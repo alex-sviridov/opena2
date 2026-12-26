@@ -71,7 +71,7 @@ class Interface:
     def __init__(self, layout, art, fs=None):
         self.layout, self.art = layout, art
         self.view = pygame.Surface((layout.viewport.w, layout.viewport.h))
-        self._fs, self._panels = fs, None
+        self._fs, self._panels, self._painter = fs, None, None
 
     @property
     def panels(self):
@@ -134,6 +134,8 @@ class Interface:
             self.panels.draw_book(window, ui.book, book)
         if pack is not None and ui is not None:
             self.panels.draw_pack(window, ui, pack, ui.main, mouse)
+        if ui is not None and ui.tips is not None:
+            self.draw_tips(window, ui, mouse)
         if message:
             self.draw_message(window, message)
         if ui is not None and ui.chat.open:
@@ -142,6 +144,16 @@ class Interface:
             self.panels.draw_dialogs(window, ui, mouse, info_picture)
         if tooltip is not None:
             self.panels.draw_tooltip(window, tooltip)
+
+    def draw_tips(self, window, ui, mouse):
+        """The tips window of a dialogue (message `0x45b`), a child of the view."""
+        from engine.shell.scene import Scene
+
+        from .shellkit import Painter, render_scene
+        if self._painter is None:
+            self._painter = Painter(self.panels.fs)
+        hover = ui.tips.hit(*mouse) if mouse is not None and not ui.frozen else None
+        render_scene(window, Scene(ui.tips.ops(ui.tips_text, hover, ui.tips_pressed)), self._painter, clear=False)
 
     def draw_message(self, window, lines, colour=MESSAGE_COLOUR):
         """The message list (`FUN_0040261a`): the live lines top-down from (8, 8) of the view, `font height + 2` apart, font1, shadowed.  An entry is a
@@ -193,6 +205,17 @@ def font1_wrap():
     return None if font is None else (lambda text, width: font.wrap(font_bytes(text), width))
 
 
+def tips_factory(main):
+    """`rect -> TipsWindow` with font2 (None without it), for `GameUi.make_tips`."""
+    from allods2.text import font_bytes
+
+    from engine.shell.tipswin import TipsWindow
+    font = game_font(2)
+    if font is None:
+        return None
+    return lambda rect: TipsWindow(rect, main, lambda text, width: font.wrap(font_bytes(text), width), lambda t: measure(t, 2))
+
+
 def quest_documents(fs):
     """The wrapped lines of the quest documents (ui-layout 11.14: always the one text 1, font4, the page width); [] without the file."""
     from allods2.text import decode_text
@@ -225,6 +248,7 @@ def make_game_ui(assets, layout, world, player_id=1, mission_id=None, trace=Fals
                   patch=MainText.load(fs, "patch/patch.txt"), building_names=MainText.load(fs, "main/text/building.txt"), panel=panel)
     ui.documents = quest_documents(fs)
     ui.measure = lambda text: measure(text, 1)
+    ui.make_tips = tips_factory(ui.main)
     return ui
 
 
