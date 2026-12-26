@@ -102,6 +102,13 @@ class Layout:
         bottom = self.viewport.bottom
         return Rect(0, bottom - (0xAF if inventory_open else BOOK_H), self.viewport.w, BOOK_H)
 
+    def capture_clip(self, inventory_open, book_open):
+        """The rect `FUN_0048acbc` gives to `ClipCursor` when a left press in the world begins the capture (CONFIRMED): the view, its bottom at the top of the open book
+        (window 3, asked first: it stands on the inventory), else of the open inventory (window 2).  The right column is outside the view, so it plays no part."""
+        v = self.viewport
+        bottom = self.book_rect(inventory_open).y if book_open else self.bottom_bar.y if inventory_open else v.bottom
+        return Rect(v.x, v.y, v.w, bottom - v.y)
+
     def bar_fills(self, inventory_open, book_open):
         """The black rects the view paints under the open bottom bars, after the map and before the left strips (`0x40a5f6`-`0x40a6cb`): the last 32 px of the view from
         2 px below the top bar's top, plus 4 rows under the book when it stands on the inventory.  QUIRK: the inventory alone gets its rect only at 800 px width."""

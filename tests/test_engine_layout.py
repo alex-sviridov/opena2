@@ -159,3 +159,11 @@ def test_capture_drag_cursor_and_rubber_band():
     assert drag_nonempty((10, 10), (20, 30)) and not drag_nonempty((10, 10), (10, 30)) and not drag_nonempty(None, (1, 1))
     assert band_lines((10, 20), (5, 30)) == [(5, 20, 5, 1), (5, 29, 5, 1), (5, 20, 1, 10), (9, 20, 1, 10)]
     assert clip_to(Rect(0, 0, 480, 480), (600, -5)) == (479, 0)
+
+
+@pytest.mark.parametrize("size,right,none,inventory,book,both", [((640, 480), 480, 480, 390, 395, 305), ((800, 600), 640, 576, 486, 491, 401), ((1024, 768), 864, 768, 678, 683, 593)])
+def test_capture_clip_ends_at_the_top_of_the_topmost_open_bar(size, right, none, inventory, book, both):
+    """`FUN_0048acbc`: the view, its bottom at the top of the book, else of the inventory."""
+    lay = Layout.for_size(*size)
+    got = [lay.capture_clip(i, b) for i, b in ((False, False), (True, False), (False, True), (True, True))]
+    assert got == [Rect(0, 0, right, h) for h in (none, inventory, book, both)]

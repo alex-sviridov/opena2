@@ -2,6 +2,7 @@
 
 import dataclasses
 import gc
+import warnings
 
 import pygame
 
@@ -13,7 +14,7 @@ from engine.ui import (CursorInput, CursorState, DebugFlags, Layout, MinimapPane
 from engine.ui.book import button_text as book_button_text, draw_views
 from engine.ui.pack import KIND_SLOT, button_text as pack_button_text, doll_tip
 from engine.ui.info import is_hero, is_hostile
-from engine.ui.selection import band_lines, clip_to, drag_nonempty
+from engine.ui.selection import band_lines, drag_nonempty
 from engine.ui.widgets import info_button_rect
 from engine.ui.spellbook import auto_slot_mask, scroll_index, selection_item_mask, selection_slot_mask
 from engine.ui.tooltip import TooltipTimer, bar_text
@@ -66,6 +67,18 @@ def ensure_display(w, h):
     if s is None or s.get_size() != (w, h):
         s = pygame.display.set_mode((w, h))
     return s
+
+
+def confine_pointer(rect):
+    """`ClipCursor`: the OS pointer of the display window stays inside `rect` (None: free).  The loop clamps the positions too, so a pygame without `mouse_rect` loses
+    only the stop of the real pointer."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)         # the only way to the window of `display.set_mode`
+            win = pygame.Window.from_display_module()
+        win.mouse_rect = None if rect is None else (rect.x, rect.y, rect.w, rect.h)
+    except (AttributeError, pygame.error):
+        pass
 
 
 def hostile_to(world, viewer):
@@ -354,8 +367,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
         panel.center_camera(camera, *pos)
 
     def world_release(pos):
-        """The left release of a world press (`0x40c5d1`): the pointer was clipped to the view (`FUN_0048acbc`), the picks are those of the last frame."""
-        pos = clip_to(layout.viewport, pos)
+        """The left release of a world press (`0x40c5d1`) at `pos`, already inside the clip of the capture; the picks are those of the last frame."""
         mods = modifiers()
 
         def dispatch():
@@ -383,6 +395,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
     pending_options, pending_file, backdrop = None, None, None
     if file_shell is not None and file_shell.slots is not None:
         ui.files = (True, file_shell.slots.any_saves())
+    confined = None                             # the rect the OS pointer is held in (`ClipCursor`), None = free
     pointer = None                              # the pointer at the last mouse event (`mgr+0x10`), where a bar toggle releases a held press
     state = CursorState.DEFAULT                 # the cursor of the previous frame (a pending mode without a cursor keeps it)
     while running:
@@ -393,6 +406,11 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
             if audio is not None and audio.handle_event(ev):
                 continue                                        # the music track ended: the next one started
             if ev.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+                if selecting.corner is not None and not ui.frozen:
+                    ev.pos = selecting.confine(ev.pos)          # `ClipCursor` (`FUN_0048acbc`): no message comes from outside the rect of the press
+                    if ui.book.contains(ev.pos) and (ev.type == pygame.MOUSEMOTION or ev.button == 1 and ev.type == pygame.MOUSEBUTTONUP):
+                        selecting.corner = None                 # over the book that `C` opened during the drag: its move ends the capture, nothing is selected (`0x4c77a9`)
+                        ui.book.left_held = ev.type == pygame.MOUSEMOTION and bool(ev.buttons[0])       # and is a press on the slot under it (`0x4c77df`)
                 pointer = ev.pos
             if ev.type == pygame.QUIT:
                 running = False
@@ -476,7 +494,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                             queue.put(c)
                     if not taken and layout.viewport.contains(*ev.pos):
                         tips.hide()                             # `FUN_0042748f`: a left press in the world hides the tooltip
-                        selecting.press(*ev.pos)
+                        selecting.press(*ev.pos, layout.capture_clip(ui.pack.open, ui.book.open))
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 3:
                 if panel and panel.contains(*ev.pos):
                     panel.right_dragging = True                 # minimap right press: always a camera jump
@@ -533,6 +551,8 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
         if ui.quit:
             running = False
         mouse = pygame.mouse.get_pos() if pygame.mouse.get_focused() else None
+        if not ui.frozen:
+            mouse = selecting.confine(mouse)
         steps = 0
         if ui.frozen:
             selecting.corner = None                 # a dialog closes the capture without a release (`FUN_0048b33b`, `FUN_0048b1f9`: `FUN_00427501`)
@@ -546,6 +566,10 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                 sim.step(queue.drain())
                 terrain_view.set_clock(world.tick)      # FUN_0041d3b9 cadence: every 320 ticks, option on only
                 steps += 1
+        clip = selecting.clip if selecting.corner is not None else None
+        if clip != confined:
+            confine_pointer(clip)                   # set by the press, given back with every end of the capture (`FUN_0048ad61`)
+            confined = clip
         now = pygame.time.get_ticks()
         ui.knowledge.feed(world, player_id)            # before feed_fight_log drains the Killed entries
         level_up_messages(world, player_id, messages, now, texts, lambda h: h.name or hero_name)
@@ -591,7 +615,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
             state = choose_cursor(cursor_input(world, camera, layout, items.hover_picks, mouse, player_id, projection,
                                                ordering.pending, modifiers(), selecting.corner, assets=assets, book_slot=ordering.open_book_slot()), state)
         if selecting.corner is not None and mouse is not None:
-            for x, y, w, h in band_lines(selecting.corner, clip_to(layout.viewport, mouse)):
+            for x, y, w, h in band_lines(selecting.corner, mouse):
                 screen.fill((255, 255, 255), (x, y, w, h))      # the white rubber band of the capture (`FUN_0042754f`)
         if ui.pack.carried is not None and not ui.frozen:
             iface.panels.draw_carried(screen, ui.pack.carried.item, mouse)       # the carried item replaces the pointer (`FUN_0048ad7b`)
@@ -635,6 +659,8 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
         frames += 1
         if max_frames is not None and frames >= max_frames:
             break
+    if confined is not None:
+        confine_pointer(None)
     gc.unfreeze()
     sim.options_changed = settings is not None and store_options(settings, options, ui, ordering)
     if audio is not None:

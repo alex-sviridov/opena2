@@ -10,7 +10,7 @@ def drag_threshold(screen_w):
 
 
 def clip_to(rect, pos):
-    """`pos` clamped into `rect` (x, y, right, bottom exclusive): the `ClipCursor` of the view while a left capture is open (`FUN_0048acbc`)."""
+    """`pos` clamped into `rect` (x, y, right, bottom exclusive): the `ClipCursor` rect of a left capture (`FUN_0048acbc`, `Layout.capture_clip`)."""
     return (min(max(pos[0], rect.x), rect.right - 1), min(max(pos[1], rect.y), rect.bottom - 1))
 
 
@@ -43,9 +43,14 @@ class SelectionInput:
         self.picks_fn, self.owner_fn = picks_fn, owner_fn
         self.selection_fn, self.hostile_fn = selection_fn, hostile_fn
         self.corner = None
+        self.clip = None                # the pointer's rect while `corner` is set: taken at the press, never again (`0x40c4ec` is the only call of `FUN_0048acbc`)
 
-    def press(self, x, y):
-        self.corner = (x, y)
+    def press(self, x, y, clip=None):
+        self.corner, self.clip = (x, y), clip
+
+    def confine(self, pos):
+        """`pos` where the clip of the open capture leaves the pointer; without a capture `pos` itself."""
+        return pos if self.corner is None or self.clip is None or pos is None else clip_to(self.clip, pos)
 
     def _own(self, entity):
         return self.owner_fn(entity) == self.player_id

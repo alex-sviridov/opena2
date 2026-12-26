@@ -89,7 +89,7 @@ Graphics are `graphics\interface\*.bmp` (24-bit), loaded by `FUN_00476a6d` into 
 `+0x9c` of the mouse manager (global `0x604500`) is the **left-button capture flag of a press in the world** (the selection drag), not a modal or
 a general mouse grab. **Set** only by `FUN_0042748f(point)` (`0x40c4ae`, left press in the view, state 1, no capture yet, `view+0x80 != 0`): `+0x9c = 1`,
 the drag rect at `+0x6c` (`SetRect`: press point twice), the tooltip dropped (`+0x60 := 0`, `FUN_00427e45`), the rubber band drawn (`FUN_0042754f`);
-`FUN_0048acbc` clips the pointer to the view rect first. **Cleared** by `FUN_00427501` (erase the band `FUN_0042772f`, `+0x9c = 0`, tooltip clock restarted),
+`FUN_0048acbc` clips the pointer first ("The clip", below). **Cleared** by `FUN_00427501` (erase the band `FUN_0042772f`, `+0x9c = 0`, tooltip clock restarted),
 always followed by `FUN_0048ad61` (`ClipCursor` back to the saved screen rect `client+0x5dc`). Callers of the clear (`+0x9c` readers, all `if (+0x9c)`):
 
 | caller | event | then |
@@ -97,7 +97,7 @@ always followed by `FUN_0048ad61` (`ClipCursor` back to the saved screen rect `c
 | `0x40c5d1` | left release in the view | `FUN_0040b2b8` cursor, `FUN_004175c7` selection / order ([research 1.2](click-to-move-research.md)) |
 | `0x40c2d4` / `0x40c34d` (`0x40c1d0`, messages `0x40e` / `0x40f`) | the inventory / spell book bar toggles (I, B, Q, Space, buttons) | a **release is dispatched** at the pointer, after the toggle: clear, cursor, `FUN_004175c7` (below) |
 | `0x48aea8`, `0x48b885`, `0x48b1f9`, `0x48b33b` | mission won / lost, a pause or text dialog opens | clear only: **no release**, nothing selected or ordered |
-| `0x4a37f3` / `0x4a3a1d` (pack), `0x4c77a2` (book move) | callers test `+0x9c` | the pointer is over those bars: clear only (`FUN_00427501` alone, no `FUN_0048ad61`, no release; `0x4a38fe`, `0x4a3a47`, CONFIRMED) |
+| `0x4a37f3` / `0x4a3a1d` (pack), `0x4c77a2` (book move) | callers test `+0x9c` | the pointer is over those bars: clear only (`FUN_00427501` alone, no `FUN_0048ad61`, no release; `0x4a38fe`, `0x4a3a47`, CONFIRMED). The clip leaves one way in: the book that `C` opened during the drag (below) |
 | `0x4ab6d4` (vtable `0x5cede0`, the right column window 4) | `WM_MOUSEMOVE` over the column | clear (only reachable if the clip failed) |
 
 Effects while `+0x9c != 0`: (1) **no edge scroll** (`FUN_00488aa1` and its two variants); the arrow keys still scroll; (2) **the cursor chooser**
@@ -107,8 +107,24 @@ the open-book cast branch), after the border arrows and before the open-dialog /
 sets the rect's far corner to the pointer, redraws (`FUN_0042754f`): a **white 1 px rectangle** on the screen surface, `FUN_004569a3(l, t, r-1, b-1)` of the normalised rect, colour = all bits of the pixel format (`0xffff`), restore strips saved by the erase.
 Not affected: the minimap, panels and bar buttons are other windows whose presses never set `+0x9c` (so the edge scroll continues during a minimap drag), the right button, the arrows.
 **Engine:** `SelectionInput.corner` is the capture (set by a world press, cleared by the release and, as a DECISION, while a dialog is frozen; a bar toggle releases it, below);
-`ScrollInput.update(captured=)`, `CursorInput.dragging` (`choose_cursor` default), the white band (`selection.band_lines`, drawn after the frame, before the cursor), and the pointer clipped to the view
-for the band and the release (`selection.clip_to`; DECISION: the exe's clip rect is the view rect with the bottom raised to the top of an open bar, `FUN_0048acbc`, not reproduced). Tests in `tests/test_engine_layout.py`.
+`ScrollInput.update(captured=)`, `CursorInput.dragging` (`choose_cursor` default), the white band (`selection.band_lines`, drawn after the frame, before the cursor), and the clip (next). Tests in `tests/test_engine_layout.py`.
+
+**The clip of the capture (CONFIRMED, asm; built).** `FUN_0048acbc` calls `ClipCursor` (`[0x6ceff4]`), so the **pointer itself** is held; the band has no clip of its own, it ends at the pointer (`mgr+0x10 / +0x14`), and so do the release and the picks.
+The rect starts as a copy of the view's own window rect (`[client+0xd0]+8`), then its **bottom** is set to the top `y` of the book window (`client+0xec`) when window 3 is open, **else** of the inventory (`client+0xe8`) when window 2 is. The book
+stands on the inventory, so the topmost bar decides. The rect is half-open (Win32). The right column (minimap, command bar, info panel) lies outside the view and is never asked about. No resolution test; `V` is the view's trimmed bottom (`0x40307c`):
+
+| screen | right edge | no bar (`V`) | inventory (`V-0x5a`) | book (`V-0x55`) | both (`V-0xaf`) |
+|---|---|---|---|---|---|
+| 640x480 | 480 | 480 | 390 | 395 | 305 |
+| 800x600 | 640 | 576 | 486 | 491 | 401 |
+| 1024x768 | 864 | 768 | 678 | 683 | 593 |
+
+**When:** at the press only: `0x40c4ec` is the single call of `FUN_0048acbc`, just before the capture is set. A bar toggled by I / B / Q / Space ends the capture and the clip with it (`0x40c30d`, `0x40c386`), so there is nothing to recompute. Two things change
+the book with the capture (and the old clip) left in place, both through the cast mode: another mode key or the right click **closes** it (`0x418a5f`, `0x4163c0`): the bottom stays raised until the release; `C` **opens** it (`0x418ba0`): the pointer can then go over
+the new book. A move there (`0x4c77a2`) clears the capture without a release (nothing selected or ordered, the cast mode stays) and, the button being held, is a press on the slot under it (`0x4c77df`).
+QUIRK, not reproduced (DECISION): that move does not call `FUN_0048ad61`, so in the exe the pointer stays locked in the old rect until the next press and release in the world; the engine frees it with the capture. A release over that book without a move is not
+seen by the capture in the exe (`0x4c76bc`), the next move over the book ends it; the engine ends it at once (DECISION, same result).
+Engine: `Layout.capture_clip` -> `SelectionInput.press(clip=)`, `SelectionInput.confine` on every mouse position of the loop while the capture is open, and `window.confine_pointer` for the OS pointer (`Window.mouse_rect` of pygame-ce). Tests `tests/test_engine_ui_capture.py`.
 
 **A bar toggled while a button is held (CONFIRMED, asm; built).** The keys I / backquote, B / Q and Space are not blocked by a held button or a carried item (`FUN_0040c8a0`). Both message
 handlers run in this order: (1) the toggle itself (`0x40c2d7`-`0x40c2ed`, `0x40c350`-`0x40c366`: window, sound 7, view rows); (2) only with `mgr+0x9c` set: `FUN_00427501`, `FUN_0048ad61`, the cursor
@@ -125,7 +141,7 @@ chooser `FUN_0040b2b8`, then `FUN_004175c7` with the last pointer position `mgr+
 Space sends up to two messages: with neither bar open `0x40e` then `0x40f`, and the release runs inside the first (inventory open, book not yet); else the inventory closes (the release runs here), then the book is **tested again**
 and closed if it is still open (a cast released by the first message may have closed it). The dead-hero Space (11.12) sends none, so the press stays held. The default, move and select cursors end the cast mode **without closing the book**: only the cast branch
 reaches the close (`0x41790b`-`0x417926`), and `FUN_00417986` (`0x417e86`) has none. Engine: `GameUi.capture_release` (called at the end of `toggle_pack` / `toggle_book`), `OrderInput.world_release` (the one path of both releases), `clear_pending`;
-the pointer is that of the last mouse event; while the capture is open a left-held move does not reach the command bar or the book (the clip keeps the pointer out in the exe). The default cursor with a carried item is INFERRED to order nothing (`0x40bb96`: the item's own cursor matches no branch). Tests `tests/test_engine_ui_capture.py`.
+the pointer is that of the last mouse event; while the capture is open a left-held move does not reach the bars (the clip), but for the book `C` opened. The default cursor with a carried item is INFERRED to order nothing (`0x40bb96`: the item's own cursor matches no branch). Tests `tests/test_engine_ui_capture.py`.
 
 ## 6. Cursors
 
@@ -626,7 +642,7 @@ Nothing else calls the routine: every other on-screen text of the game is a widg
 *Human names* (ctor `FUN_005145d1`; `spawn.human_by_name`): `Man_Sword.f3` = template `Man_Sword`, `f` = woman, face byte `+0x4b` = 3; the template's own gender wins when it is not -1 (`0x514870`). A name starting with `Hero` is a hero **without equipment**: 5 characters are cut, `Man_` goes in front unless the rest starts with `Man`, name `Unknown`. A hero's type word is `0x21` (fighter) / `0x23` (mana > 0), + 1 for a woman (`0x514b9d`-`0x514bf0`). HP and mana start full.
 Engine: the UI keeps the level test, the map commands, `#victory` and `#event`; the rest is a recorded `Cheat(player_id, text)` command whose answer is a `CheatReply` event (never in the dump or hash), shown by `GameUi.poll`. `+god` lives in `Unit.fx` (`EffectStats.prot` / `res`) and survives a mission save; INFERRED: like every applied effect it does not cross to the next mission. DECISION: corpses are left alone by the kill commands. Tests: `tests/test_engine_cheats.py`, `tests/test_engine_ui_chat.py`.
 
-**`ClipCursor` rect of a capture (CONFIRMED `FUN_0048acbc`).** Start from the game window's rect (`FUN_0041e770`); when the spell book (id 3, `FUN_0041aef1`) is open, else when the inventory (id 2, `FUN_0041aed6`) is, the rect's **bottom is set to the top `y` of that window**; then `ClipCursor` (a closed bar leaves the whole window). Engine: no cursor clip exists (the engine does not grab the pointer), nothing to build.
+**`ClipCursor` rect of a capture** (`FUN_0048acbc`): 5.1, "The clip of the capture".
 **Tips callers (CONFIRMED by a scan of every `call 0x4ddc9c` / `0x4dec24`).** The text cut `FUN_004ddc9c(n)` = `town.txt` `#tips<n>`; the window `FUN_004dec24(id, l, t, r, b, text)`: `#tips1` town scene class of `0x4ca7e2` (window id `0x467`, rect (0x148, 0)-(0x280, 0xc8)); `#tips2` the three inn classes `0x49abfe` / `0x49c359` / `0x49e451` (ids `0x467`, (160, 0)-(472, 200)); `#tips3` the three shop classes `0x4b8b98` / `0x4be6b0` / `0x4c03c2` (id `0x3f3`); `#tips4` `0x4b9144` (text only: the shop tick); `#tips5` / `#tips6` the chargen class `0x42d8dc` (window `0x467`), `#tips7` `0x42e14b` (text), `#tips8` `0x4334df` (the new-game flow, rect (0xe8, 0x30)-(0x280, 0xb8)), `#tips9` / `#tips10` `0x4372d1` (text); `#tips11` `0x4ce641` (the druid town scene) and `#tips12` `0x4d0d46` (Kaarg), both with the scene rect of `#tips1`; the mission message `0x45b` = `0x4852d8` (the `tips:` value, window rect (10, 0x14)-(0x172+10, ...), `0x487ff0`). Every scene / inn / shop / chargen / new-game caller is built (`engine/shell/{town,inn,shop,chargen,newgame}.py`, `tipswin.py`); the scene's `#tips1` / `#tips11` / `#tips12` window is the new one (`town.tips_key`, `TownScene._open_tips`: built while TipsMode is on at each opening, Close removes it, the check box writes the option; the town 2 / 3 -> `#tips12` / `#tips11` mapping is the reading of [town-hero 1](town-hero.md)).
 
 **Story window** (`FUN_0041d15e(key)`, key `"event%d"`; all CONFIRMED unless marked). `FUN_004dc63f(9, 0x1e, 0x78, 0x262, 0x168)` = the common dialog ctor `FUN_004dc48e` (580x240 -> **488x232**, centred, 11.4) + class `0x5d02e8` with the fields page counter `+0x68` (0), speech `+0x70`, section text `+0x74`, `+0x7c` "has speaker", `+0x80` tips, `+0x84` "page has IAM tag"; its ctor runs the **section cut** `FUN_004dd05b` and the build then adds (ids, rects relative to the dialog, `(l, t, r, b)`):

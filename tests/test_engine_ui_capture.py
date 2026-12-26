@@ -121,6 +121,18 @@ def test_a_carried_item_stays_on_the_pointer():
     assert not r.ui.pack.open and r.ui.pack.carried is not None and r.out == []
 
 
+def test_the_clip_is_the_one_of_the_press_until_the_capture_ends():
+    r = Rig()
+    r.ui.pack.open_pack()
+    assert r.select.confine((600, 470)) == (600, 470)                           # no capture: the pointer is free
+    r.select.press(100, 100, L640.capture_clip(r.ui.pack.open, r.ui.book.open))
+    assert r.select.confine((600, 470)) == (479, 389) and r.select.confine((-3, 50)) == (0, 50) and r.select.confine(None) is None
+    r.ui.pack.close()
+    assert r.select.confine((600, 470)) == (479, 389)                           # `0x40c4ec`: computed by the press only
+    r.release((100, 100))
+    assert r.select.confine((600, 470)) == (600, 470)
+
+
 @needs_graphics
 def test_the_loop_releases_a_held_frame_on_a_key():
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -147,3 +159,86 @@ def test_the_loop_releases_a_held_frame_on_a_key():
     sim = window.run(w, TerrainView(w, assets.tileset()), cam, L640, assets=assets, max_frames=8, frame_hook=lambda f, ui, world: bars.append(ui.pack.open))
     assert w.players[1].selection == (u.id,) and bars[-1]
     assert [c for _, c in sim.log if isinstance(c, (SelectUnits, MoveUnits))] == [SelectUnits(1, (u.id,))]      # the button's own release adds nothing
+
+
+def _run_loop(monkeypatch, unit_y, script):
+    """Map 53 at 640x480 with the human's unit centred on view row `unit_y`; `script(frame, ui, post)` runs before each frame.  Returns (its id, its player, the log, the clips given
+    to the OS pointer); the frames after the script leave time for the tick that runs the commands."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", os.environ.get("SDL_VIDEODRIVER", "dummy"))
+    pygame = pytest.importorskip("pygame")
+    from allods2.assets import AssetCache
+    from allods2.cli import open_map
+    from engine.backend_pygame import window
+    from engine.view import Camera, DrawOptions, TerrainView, build_draw_list
+    from engine.world import World
+    assets = AssetCache(GFS)
+    w = World.from_map(open_map("53", GFS), assets)
+    u = next(u for u in w.units.values() if u.owner == 1)
+    v = L640.viewport
+    cam = Camera(v.w, v.h, w.width, w.height, u.x * 32 - v.w // 2, u.y * 32 - v.h // 2)                 # no border: the unit stands near the top edge
+    pick = next(r for r in build_draw_list(w, cam, 0, assets, DrawOptions()).picks if r.entity == u.id)
+    cam.move_by(0, (pick.y1 + pick.y2) // 2 - unit_y)
+    pick = next(r for r in build_draw_list(w, cam, 0, assets, DrawOptions()).picks if r.entity == u.id)
+    clips = []
+    monkeypatch.setattr(window, "confine_pointer", clips.append)
+
+    def post(kind, pos, held=True):
+        extra = dict(rel=(1, 1), buttons=(int(held), 0, 0)) if kind == "MOUSEMOTION" else dict(button=1)
+        pygame.event.post(pygame.event.Event(getattr(pygame, kind), pos=pos, **extra))
+    window.ensure_display(*L640.size)
+    pygame.event.clear()
+    sim = window.run(w, TerrainView(w, assets.tileset()), cam, L640, assets=assets, max_frames=40, frame_hook=lambda f, ui, world: script(f, ui, post, pick))
+    return u.id, w.players[1], [c for _, c in sim.log if isinstance(c, (SelectUnits, MoveUnits))], clips
+
+
+@needs_graphics
+@pytest.mark.parametrize("bar", [False, True])
+def test_the_loop_stops_the_frame_at_the_top_of_an_open_bar(monkeypatch, bar):
+    def script(f, ui, post, pick):
+        if f == 0:
+            assert 390 < pick.y1 and pick.y2 < 480                              # the unit stands wholly under the inventory
+            if bar:
+                ui.toggle_pack()
+        elif f == 1:
+            post("MOUSEBUTTONDOWN", (20, 300))
+        elif f == 3:
+            post("MOUSEMOTION", (630, 475))
+            post("MOUSEBUTTONUP", (630, 475))
+    uid, _, log, clips = _run_loop(monkeypatch, 435, script)
+    assert log == ([] if bar else [SelectUnits(1, (uid,))])
+    assert clips == [L640.capture_clip(bar, False), None]                       # held from the press to the release
+
+
+@needs_graphics
+@pytest.mark.parametrize("book,moved", [(False, True), (True, False), (True, True)])
+def test_the_loop_drops_the_capture_over_the_book_that_opened_during_the_drag(monkeypatch, book, moved):
+    """`C` opens the book without a release (`0x418ba0`), the clip is still that of the press; the book ends the capture, nothing is selected (`0x4c77a2`)."""
+    seen = []
+
+    def script(f, ui, post, pick):
+        if f == 0:
+            post("MOUSEBUTTONDOWN", (20, 20))
+        elif f == 2:
+            if book:
+                ui.book.open_book()
+            post("MOUSEMOTION", (470, 390))                                     # still above the book
+        elif f == 4:
+            if moved:
+                post("MOUSEMOTION", (470, 440))
+            post("MOUSEBUTTONUP", (470, 440))
+            seen.append(ui.book.open)
+    uid, _, log, clips = _run_loop(monkeypatch, 240, script)
+    assert log == ([] if book else [SelectUnits(1, (uid,))]) and seen == [book] and clips == [L640.capture_clip(False, False), None]
+
+
+def test_confine_pointer_sets_and_frees_the_rect_of_the_display_window(monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", os.environ.get("SDL_VIDEODRIVER", "dummy"))
+    pygame = pytest.importorskip("pygame")
+    from engine.backend_pygame import window
+    window.ensure_display(*L640.size)
+    with pytest.warns(DeprecationWarning):
+        win = pygame.Window.from_display_module()
+    window.confine_pointer(L640.capture_clip(True, False))
+    assert tuple(win.mouse_rect) == (0, 0, 480, 390)
+    window.confine_pointer(None)
+    assert win.mouse_rect is None
