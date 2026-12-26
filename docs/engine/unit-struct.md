@@ -89,7 +89,7 @@ Offsets from the constructors 0x50d493, 0x50dc2b, init 0x50e173, copy 0x50e48e (
 | +0x80 | 4 | CString: template name (e.g. "Man_Unarmed", "Goblin_Pike") | CONFIRMED 0x50e3c2, 0x514796 |
 | +0x84,+0x86,+0x88,+0x8a | 2 each | body, reaction, mind, spirit (human init 30 each; params 0-3) | CONFIRMED 0x514d0b-0x514d46; docs 0x51d436 |
 | +0x8c | 2 | speed (param 8 monster / 6 human; human default 0x10) | CONFIRMED 0x514da3 |
-| +0x8e,+0x90,+0x92 | 2 | copied; UNKNOWN (client +0x90 -> view +0x10e) | UNKNOWN |
+| +0x8e,+0x90,+0x92 | 2 | equipped weight, load (+ half the pack weight), capacity ([items](../data/items.md), client +0x90 -> view +0x10e) | CONFIRMED 0x50f065, 0x513a5e |
 | +0x94 | 2 | **HP** (s16) | CONFIRMED 0x50fc74, 0x562083 |
 | +0x96 | 2 | **max HP** | CONFIRMED 0x50fca8 |
 | +0x98 | 2 | HP regeneration rate (monster param 5) | CONFIRMED 0x50fcbd |

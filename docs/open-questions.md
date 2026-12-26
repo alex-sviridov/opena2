@@ -61,7 +61,7 @@ from both places when answered).
 
 ## Saves
 
-- Saves, L10c ([saves 7](formats/saves.md#open-questions), starting routine `FUN_004ec732` / `ScenarioLoad` `0x10003686`): the INFERRED parts of the town save (one player / one group, derived unit blocks); VERIFY IN GAME against an original town save.
+- Saves, L10c ([saves 7](formats/saves.md#open-questions), starting routine `FUN_004ec732` / `ScenarioLoad` `0x10003686`): the INFERRED parts of the town save (derived unit blocks: mover, brain); VERIFY IN GAME against an original town save.
 - Save / Load / Delete windows (L10d, [save-ui](engine/save-ui.md#open-questions)): nothing left for the binary; VERIFY IN GAME list: [save-ui 5](engine/save-ui.md#5-verify-in-game-users-real-game-check).
 - Saves, L10f ([save](engine/save.md#open-questions)): VERIFY IN GAME only: [save 10](engine/save.md#10-verify-in-game-one-list-the-users-real-game-check) (the exe's main-menu return after a failed load is kept as a DECISION, [save-ui 6](engine/save-ui.md#6-answered-by-the-rea-round-of-the-open-questions-confirmed-unless-marked)).
 - Mission saves, L10e-B ([saves 7.1](formats/saves.md#71-l10e-b-the-mission-save-mapping-enginemissionsavepy-tests-testenginemissionsavepy-testenginemissionsaveshellpy), starting routine `FUN_004ec732` / `FUN_0048c2e9`): built and tested here; VERIFY IN GAME that the exe loads its own mission saves and that the DECISION words (group `+0x1c`, unit `+0x44`) do no harm there (the engine side is tested: save -> load -> step equals an uninterrupted run). Single player never writes a `.a2c` ([ui-layout 11.4](engine/ui-layout.md#114-in-game-menu-pause-freeze)).

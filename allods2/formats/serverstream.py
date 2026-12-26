@@ -26,10 +26,6 @@ BADFACE = 0xBADFACE1
 DEBUG_SIZE = 400                # [server+0x170] (6.11)
 TABLE_SIZE = 0xA00              # player +0x44: the viewer's knowledge table (saves.md 3.5)
 
-# vtable pointers of the classes (town saves only: the 0xc raw bytes of an object are its Position, 6.12; these are what the town-save writer puts there, INFERRED harmless)
-VT_UNIT, VT_HUMANOID, VT_ITEM, VT_EFFECT = 0x5D0EB0, 0x5D0FB8, 0x5D1388, 0x5D1178
-VT_SACK, VT_BUILDING, VT_SPELLEFFECT, VT_CASTER = 0x5D1530, 0x5D1268, 0x5D1060, 0x5D0E78
-
 SLOTS = 12                      # Humanoid: equipment slots 1..12 (`+0x20c .. +0x238`)
 
 
@@ -89,7 +85,7 @@ def write_list(w, items, put):
 
 @dataclass
 class Base:
-    """The part every game object writes first: 0xc raw bytes (the object's Position: cell, sub-cell, saves.md 6.12; `raw12` still builds the old vtable form town saves use), `+4` id, `+0xc` / `+0xe` words,
+    """The part every game object writes first: 0xc raw bytes (the object's Position: cell, sub-cell, saves.md 6.12), `+4` id, `+0xc` / `+0xe` words,
     `+8`, `+0x18` (the loader forces 0), `+0x1c`, the object's own raw pointer (the key of the load map, any unique non-zero value) and `+0x14`
     (a pointer key: the owner)."""
     raw12: bytes = bytes(12)
@@ -129,10 +125,6 @@ class Base:
         w.u32(self.d1c)
         w.u32(self.ptr)
         w.u32(self.link)
-
-
-def raw12(vtable, obj_id=0, d08=0):
-    return struct.pack("<III", vtable, obj_id, d08)
 
 
 # --- Effect, Item, Spell (6.9) ------------------------------------------------------------------------------------------------------
@@ -265,7 +257,8 @@ class Spellbook:
 
 @dataclass
 class Pack:
-    """`FUN_0052da4d` (unit `+0x7c`, also a Sack's body): the counted list of Item pointers, u32 `+0x1c` (the insertion index, 0x7fff = the end), u32 `+0x20`."""
+    """`FUN_0052da4d` (unit `+0x7c`, also a Sack's body): the counted list of Item pointers, u32 `+0x1c` (the insertion index, 0x7fff = the end), u32 `+0x20`
+    (the total weight: `Pack.of`)."""
     items: List[Item] = field(default_factory=list)
     d1c: int = 0x7FFF
     d20: int = 0
@@ -276,6 +269,11 @@ class Pack:
         p.items = read_list(r, CLASSES, "Item")
         p.d1c, p.d20 = r.u32(), r.u32()
         return p
+
+    @staticmethod
+    def of(items, index=0x7FFF):
+        """A pack with its weight word: the sum of `weight * count` the add / remove routines keep (`FUN_00529ae2`, `FUN_00529fb6`)."""
+        return Pack(items, index, sum(_s16(it.w4a) * it.count for it in items) & 0xFFFFFFFF)
 
     def write(self, w):
         write_list(w, self.items, lambda w_, it: w_.object(it, C_ITEM, it.write))
@@ -900,7 +898,7 @@ CLASSES = {
 @dataclass
 class ServerStream:
     """`FUN_004ec732`.  `words` = the 11 option words (`+0x174, +0x17c, +0x180, +0x184, +0x188, +0x18c, +0x190, +0x194, +0x1a0, +0x19c, +0x198`: all 0
-    in a game the engine writes, 6.11); `d20` = `server+0x20` (`FUN_0052d16b`); `container` = the unit container at `[server+0x7c]+0xc` (counted Unit
+    in a game the engine writes, 6.11); `d20` = the next player number (`[0x68d2c4]+0x20`, `FUN_0052d16b`); `container` = the unit container at `[server+0x7c]+0xc` (counted Unit
     pointers, back-references to the units of the groups); `loaded` = the u8 flag (0 town save, 1 mission); `mission` = the typed branch of a mission save (`Mission`), `mission_raw` = the same bytes when
     they do not parse as that layout; `tail_words` = the two `0xbadface1`; `debug` = the 400 bytes of `[server+0x170]`; `pad` = the byte that
     makes the stream even."""

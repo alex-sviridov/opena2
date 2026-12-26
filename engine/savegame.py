@@ -23,6 +23,7 @@ from types import SimpleNamespace
 from allods2.formats import progression as prog
 from allods2.formats import saves as S
 from allods2.formats import serverstream as SS
+from allods2.formats.serverblocks import position_raw
 from allods2.formats.itemdefs import effects_from_mods, mods_from_effects  # noqa: F401  (documented pair of the mods <-> effects mapping)
 from engine import campaign as CG
 from engine import party as PT
@@ -33,6 +34,8 @@ from engine.world import Effect
 
 MERC_TYPES = range(0x21, 0x40)         # unit type `+0xe` of the heroes the carry-over keeps (FUN_004ebd5f step 6)
 PTR_BASE, PTR_STEP = 0x00A00000, 0x40  # the raw pointer keys (any unique non-zero values, saves.md 6.4)
+NO_CELL = position_raw(0, 0)             # the Position the object constructor makes (`0x54fa22`): cell 0, sub-cell centre, no map
+HUMAN = 1                               # the human is the first player added: number 1 (`0x5165dd`)
 MOVER_FACE = 0x40                       # facing bytes of a unit standing in town (the map load draws 0x40 + rand(128); INFERRED irrelevant)
 BRAIN_WIMPY, BRAIN_WITHDRAW, BRAIN_AUTO = 0x44, 0x40, 0x78      # brain offsets of the retreat thresholds and the auto spell (unit-struct 8)
 
@@ -86,9 +89,9 @@ def item_object(it, table, holder, ptr):
         r = gear.resolve(table, it)
         if r is not None:
             cap, weight = r.stats.magic_cap, r.stats.weight
-    effects = [SS.Effect(SS.Base(SS.raw12(SS.VT_EFFECT), 0, 0, 0, 0, 0, 0, ptr(), 0), kind, 0, mod_value(kind, a, b), 0)
+    effects = [SS.Effect(SS.Base(NO_CELL, 0, 0, 0, 0, 0, 0, ptr(), 0), kind, 0, mod_value(kind, a, b), 0)
                for kind, a, b in it.mods if kind != S.K_SKIPPED]
-    base = SS.Base(SS.raw12(SS.VT_ITEM, 0, 1 if it.new else 0), 0, it.code & 0x1F if it.cls != 14 else it.code & 0xFF, 0, 1 if it.new else 0, 0,
+    base = SS.Base(NO_CELL, 0, it.code & 0x1F if it.cls != 14 else it.code & 0xFF, 0, 1 if it.new else 0, 0,
                    it.price, ptr(), holder)
     return SS.Item(base, effects, it.code & 0xFFFF, it.count, group, it.quality if it.cls != 14 else 0, it.material, cap & 0xFFFF, weight & 0xFFFF, 0)
 
@@ -104,7 +107,7 @@ def stored_item(obj):
 def effect_object(e, holder, ptr):
     """The stream Effect of an applied `world.Effect` (the unit's list `+0x20`): `+0x40` value and `+0x42` ticks share the u32, the tag is the id `+0xc`."""
     n = (e.id & 0xFFFF) - ((e.id & 0x8000) << 1)
-    return SS.Effect(SS.Base(bytes(12), 0, n, 0, 0, 0, 0, ptr(), holder), e.kind & 0xFF, e.flags & 0xFF, (e.value & 0xFFFF) | ((e.ticks & 0xFFFF) << 16), n)
+    return SS.Effect(SS.Base(NO_CELL, 0, n, 0, 0, 0, 0, ptr(), holder), e.kind & 0xFF, e.flags & 0xFF, (e.value & 0xFFFF) | ((e.ticks & 0xFFFF) << 16), n)
 
 
 def stored_effect(obj):
@@ -150,6 +153,16 @@ def hero_state(game, entry):
 def player_bit(number):
     """Player `+0x30` of a human player: `1 << (|id| & 15)` (`0x516731`-`0x516750`; a computer player's is 0)."""
     return 1 << (abs(number) & 15)
+
+
+def load_words(body, slots, pack):
+    """Unit words `+0x8e`, `+0x90`, `+0x92`: the equipped weight, the load (it plus half the pack's weight, 32000 for a pack of 64000 or more) and the capacity.  A human's
+    capacity is `Body * 10 + 1` (`0x513a5e`); a monster (`body` None) keeps the constructor's 300 (`0x50ecf6`: 30 * 10).  They are stored, not recomputed at the load, and
+    `FUN_0050f065` divides by the capacity at the first change of the pack."""
+    worn = sum(SS._s16(it.w4a) for it in slots if it is not None)
+    total = pack.d20 if pack is not None else 0
+    half = 32000 if total >= 64000 else total // 2
+    return worn & 0xFFFF, (worn + half) & 0xFFFF, 300 if body is None else (body * 10 + 1) & 0xFFFF
 
 
 def party_block(formation=1, autocast=0xFF):
@@ -218,6 +231,8 @@ def hero_unit(game, entry, state, table, owner_ptr, ptr):
     pack_items = [item_object(it, table, unit_ptr, ptr) for it in state.pack]
     effects = [effect_object(e, unit_ptr, ptr) for e in getattr(state, "effects", ())]
     spells = SS.Spellbook.from_mask(state.spellbook or 0, 0) if state.spellbook is not None or mage else None
+    pack = SS.Pack.of(pack_items, state.pack_index) if human else None
+    load = load_words(eff[0] if human else None, slots, pack)
     # raw blocks
     a6 = struct.pack("<h6h", 0, *effective_skills(skills, sk_bonus)).ljust(0x18, b"\0")
     b114 = struct.pack("<2x6h", *skills).ljust(0x18, b"\0")
@@ -240,17 +255,17 @@ def hero_unit(game, entry, state, table, owner_ptr, ptr):
         struct.pack_into("<II", brain, BRAIN_WITHDRAW, (state.withdraw_hp or 0) & 0xFFFFFFFF, state.wimpy_hp & 0xFFFFFFFF)
     sight = int(((eff[2] + eff[1]) / 25 + 4) * 256)
     u = SS.Unit(
-        base=SS.Base(SS.raw12(SS.VT_HUMANOID if human else SS.VT_UNIT, entry.net_id, 0), entry.net_id, tpl.index if tpl is not None else 0, state.type_id,
+        base=SS.Base(NO_CELL, entry.net_id, tpl.index if tpl is not None else 0, state.type_id,
                      0, 0, 0, unit_ptr, owner_ptr),
         effects=effects, blk_a6=a6, blk_114=b114, blk_d4=bytes(d4), mover=bytes(mover), brain=bytes(brain),
         b49=max(1, tpl.get("token_size", 1)) if tpl is not None else 1, b4a=state.move_type & 0xFF, b4b=(state.face & 0x7F) | gender,
         b4c=(2 if spells is not None else 0) | (4 if mage else 0),
         weapon=slots[0], second=slots[1],
         name=state.name or (tpl.name if tpl is not None else ""),
-        words=(eff[0], eff[1], eff[2], eff[3], speed, 0, 0, 0, state.hp_max, state.hp_max, 100, state.mana_max, state.mana_max, 50),
+        words=(eff[0], eff[1], eff[2], eff[3], speed, *load, state.hp_max, state.hp_max, 100, state.mana_max, state.mana_max, 50),
         w_a0=mana_reserve(state.mana_max), w_a4=sight, b12c=1, d130=state.xp_total, b134=8, b135=4, b136=1,
         packed=entry.number & 0xFFFF,
-        pack=SS.Pack(pack_items, state.pack_index, 0) if human else None, spells=spells)
+        pack=pack, spells=spells)
     if human:
         u.hum = SS.Humanoid(struct.pack("<6I", state.best_school, *state.xp), slots)
     return u
@@ -302,10 +317,10 @@ def build_stream(game, table="auto"):
     main = game.roster[0].net_id if game.roster else 0
     name = states[0].name if states else ""
     group = SS.Group(ai=bytes(0x45) + b"\1" + bytes(0x0A), units=units)
-    player = SS.Player(name=name, b_a44=game.difficulty & 0xFF, gold=game.gold, kills_monsters=game.kills_monsters, hero_deaths=game.hero_deaths,
-                       kills_players=game.kills_players, d_a5c=MANA_RESERVE_PERCENT, w30=player_bit(0),
+    player = SS.Player(name=name, w04=HUMAN, d08=1, b_a44=game.difficulty & 0xFF, gold=game.gold, kills_monsters=game.kills_monsters, hero_deaths=game.hero_deaths,
+                       kills_players=game.kills_players, d_a5c=MANA_RESERVE_PERCENT, w30=player_bit(HUMAN),
                        main_hero=main, ptr=player_ptr, table=bytes(game.knowledge or bytes(SS.TABLE_SIZE)), groups=[group], stats_block=party_block())
-    return SS.ServerStream(tick=0, block=0, map_name="", scenario=0, difficulty=game.difficulty, players=[player], container=list(units), loaded=0)
+    return SS.ServerStream(tick=0, block=0, map_name="", scenario=0, difficulty=game.difficulty, d20=HUMAN + 1, players=[player], container=list(units), loaded=0)
 
 
 # --- the Scenario.dll block ------------------------------------------------------------------------------------------------------------------

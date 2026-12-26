@@ -467,6 +467,8 @@ def unit_object(world, u, out, table, owner_ptr, off_map=False):
     if not u.human and u.carried:
         pack_items = [_item_obj(S.Item(c, 1, 0, tuple(u.carried_mods[i]) if u.carried_mods else ()), table, uptr, out) for i, c in enumerate(u.carried)]
     pack_items = [p for p in pack_items if p is not None]
+    pack = SS.Pack.of(pack_items, u.pack_index) if (u.human or pack_items) else None
+    load = savegame.load_words(attrs[0] if u.human else None, slots, pack)
     flags = (2 if u.spellbook is not None else 0) | (4 if u.mana_max > 0 else 0) | (8 if off_map else 0)
     spells = SS.Spellbook.from_mask(u.spellbook, 0) if u.spellbook else None
     book_ptr = {}
@@ -492,14 +494,14 @@ def unit_object(world, u, out, table, owner_ptr, off_map=False):
         r50=struct.pack("<I", u.order), r54=struct.pack("<I", u.state), r58=struct.pack("<I", u.phase),
         b60=(cast.cell[0] if cast and cast.cell else 0), b61=(cast.cell[1] if cast and cast.cell else 0), b6c=u.timer & 0xFF,
         weapon=slots[0], second=slots[1], name=u.name,
-        words=(attrs[0], attrs[1], attrs[2], attrs[3], (movement.unit_speed(u) - u.speed_mod) & 0xFFFF, 0, 0, 0, _s(u.hp) & 0xFFFF, _s(u.hp_max) & 0xFFFF, 100,
+        words=(attrs[0], attrs[1], attrs[2], attrs[3], (movement.unit_speed(u) - u.speed_mod) & 0xFFFF, *load, _s(u.hp) & 0xFFFF, _s(u.hp_max) & 0xFFFF, 100,
                _s(u.mana) & 0xFFFF, _s(u.mana_max) & 0xFFFF, 50),
         b_a2=u.hp_acc & 0xFF, b_a3=u.mana_acc & 0xFF, w_a0=mana_reserve(u) & 0xFFFF, w_a4=_s16(sight), b12c=1, d130=u.xp_total,
         b134=(u.combat.windup if u.combat is not None and hasattr(u.combat, "windup") else 8) & 0xFF,
         b135=(u.combat.recovery if u.combat is not None and hasattr(u.combat, "recovery") else 4) & 0xFF, b136=int(u.done),
         d138=u.step_end & 0xFFFFFFFF, b13c=int(u.death_seen),
         packed=(number & 0xFFFF) | ((1 << 24) if u.behaviour & SUMMONED else 0), d144=effect_mask & 0xFFFFFFFF,
-        pack=SS.Pack(pack_items, u.pack_index, 0) if (u.human or pack_items) else None, spells=spells,
+        pack=pack, spells=spells,
         d5c=out.target(u.swing_target), d64=0, d44=wrapper_word, d40=out.target(u.last_attacker), b48=0)
     if u.human:
         obj.hum = SS.Humanoid(struct.pack("<6I", u.best_school, *(tuple(u.xp) + (0,) * 5)[:5]), slots)
@@ -528,7 +530,8 @@ def build_stream(world, campaign=None, rng_state=None):
     script = world.script
     phased = dict(script.phased) if script is not None else {}
     stream = SS.ServerStream(tick=world.tick, block=(world.tick + 1) >> 4, map_name=world.name, scenario=int(getattr(world, "mission_id", 0) or 0),
-                             difficulty=campaign.difficulty if campaign is not None else 2, loaded=1)
+                             difficulty=campaign.difficulty if campaign is not None else 2, loaded=1,
+                             d20=max(world.players, default=0) + 1)
     by_owner = {pid: [] for pid in world.players}
     objs = {}
     for u in list(world.units.values()) + list(world.corpses.values()) + list(phased.values()):
@@ -556,7 +559,7 @@ def build_stream(world, campaign=None, rng_state=None):
     for pid, p in sorted(world.players.items()):
         main = world.find_unit(p.main_hero) if p.main_hero else None
         stream.players.append(SS.Player(
-            name=p.name, w04=p.id, d08=p.colour, b10=struct.pack("<II", p.flags & 0xFFFFFFFF, p.money & 0xFFFFFFFF), b_a44=(campaign.difficulty if campaign else 2) & 0xFF,
+            name=p.name, w04=p.id, d08=1 if p.human else p.colour, b_a44=(campaign.difficulty if campaign else 2) & 0xFF,
             d2c=0 if p.human else 1, w30=savegame.player_bit(p.id) if p.human else 0, b41=int(p.human), d_a5c=MANA_RESERVE_PERCENT, gold=p.gold, b40=p.death_code & 0xFF, kills_monsters=p.kills_monsters, hero_deaths=p.hero_deaths, kills_players=p.kills_players,
             main_hero=main.oid if main is not None else 0, ptr=out.player[pid],
             table=bytes(campaign.knowledge) if campaign is not None and campaign.knowledge and p.human else bytes(SS.TABLE_SIZE),
@@ -578,7 +581,7 @@ def build_stream(world, campaign=None, rng_state=None):
     for it in world.items.values():
         pack_items = [_item_obj(S.Item(code, 1, 0, tuple(it.mods[i]) if it.mods else ()), table, 0, out) for i, code in enumerate(it.codes)]
         mission.sacks.append(SS.SackObj(SS.Base(B.position_raw(it.x, it.y, it.sub_x, it.sub_y), it.net_id, 0, 0, it.id, 0, 0, out.ptr(), 0), it.gold,
-                                        SS.Pack([p for p in pack_items if p is not None], 0x7FFF, 0)))
+                                        SS.Pack.of([p for p in pack_items if p is not None])))
     layer = mission.map
     for (x, y), v in world.cell_fx.items():
         rec = bytearray(60)
@@ -885,7 +888,7 @@ def carrier_object(world, c, key, out):
     number = 2 * c.spell                                     # `+0xe`: 2 * spell + 8 on the effect, + 9 on the carrier (`0x51ba95`, `0x51bb7a`, `0x51bc9b`)
     if c.effect is None:
         rec = spell_record(world.spell_table.get(c.spell), c.level)
-        effect = SS.Effect(SS.Base(bytes(12), 0, _s(c.spell), 0, 0, 0, 0, out.ptr(), 0), 0, 0, 0, _s(c.spell),
+        effect = SS.Effect(SS.Base(savegame.NO_CELL, 0, _s(c.spell), 0, 0, 0, 0, out.ptr(), 0), 0, 0, 0, _s(c.spell),
                            B.BLK_A6.encode(elem_lo=rec.elo & 0xFF, elem_sp=rec.esp & 0xFF, elem=rec.elem))
     else:
         effect = savegame.effect_object(c.effect, 0, out.ptr)

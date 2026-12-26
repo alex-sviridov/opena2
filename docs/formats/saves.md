@@ -174,13 +174,12 @@ The humans' units stay in the player's list; the server object stays. End of a m
 5. The list at `unit+0x20` of every unit of every human (`0x4ec159`-`0x4ec1b7`) is emptied: each element gets `+0x42 := 1`, `+0x44 := 0`, is detached via its vtable `+0x38(unit)` and removed from the list
    (CONFIRMED `0x4ec159`-`0x4ec1b7`: the applied spell effects, the list the item serialiser walks for modifiers, so **timed effects end with the mission**).
    Nothing empties the list between a shop and the next mission: a timed potion used there acts from the start of that mission ([town-shop 11.1](../engine/town-shop.md#11-third-rea-round-2026-11-16)).
-6. For each human **with a name** (`FUN_00439e10(player+0x18) == 0`, INFERRED = the name is non-empty; any other player's unit list is cleared instead, `FUN_0053b010`): the ready flag `player+0x41 := 0` (so `FUN_004f2c83` places the party
+6. Every player that is a computer (`+0x2c != 0`) or is named "Self" (`FUN_00439e10` against `0x5fc448`) is unlinked and deleted (`FUN_0053b010`, `0x4ec1f0`-`0x4ec222`): only the human stays. For it: the ready flag `player+0x41 := 0` (so `FUN_004f2c83` places the party
    again on the next map), then for **every unit of the player's list**:
    * unit type `+0xe` outside `0x21..0x3f` -> deleted (`FUN_005161eb`): summons, monsters, **and the hired mercenaries** (their `+0xe` is the template's own type id 15 / 5 / 23 / 100-102 / 26, [triggers §11.3](../engine/triggers.md#113-recruit-routines));
    * else (the heroes and companions, `+0xe` = `0x21..0x24`): **HP := max** (`+0x94 := +0x96`), **mana := max** (`+0x9a := +0x9c`), the death flag `+0x13c := 0`, orders / targets `+0x40, +0x44, +0x5c, +0x64, +0x68` := 0, and the
      stand-state reset **`FUN_005105e6(unit)`** (below). Level, XP, skills, items (equipped and pack), spell book, name, `+0x14c` hero number and the group stay as they are.
-7. `server+0xb8 := 0`, `FUN_00437b90()` (a one-line wrapper, INFERRED a string reset), `+0xd4 := 0` (scenario id), `+0x94 := 0` (loaded flag), `+0 := 0`, `+4 := 0` (both tick counters); when `server+0x74 == 0` `FUN_0053b450(0)` (a one-word setter,
-   `obj+0x20 := arg`; INFERRED the current-map slot); message `0xb8` (`FUN_005052f8`) and the flush `FUN_00504bb7`.
+7. `server+0xb8 := 0`, `FUN_00437b90()` (a one-line wrapper, INFERRED a string reset), `+0xd4 := 0` (scenario id), `+0x94 := 0` (loaded flag), `+0 := 0`, `+4 := 0` (both tick counters); when `server+0x74 == 0` the player manager's next player number := 2 (`[0x68d2c4]+0x20`, `FUN_0053b450(2)`, `0x4ec335`); message `0xb8` (`FUN_005052f8`) and the flush `FUN_00504bb7`.
 
 **`FUN_005105e6(unit)`, the stand-state reset (CONFIRMED `0x5105e6`-`0x5106d1`)**: `FUN_00510745(unit)` (cancels a pending spell, [combat §12.1](../engine/combat.md)); then, when `+0x136 == 0` and `+0x68` holds a
 spell-effect object (kind byte `0xe`), that object and the carrier `+0x64` are deleted and both fields cleared; finally always `+0x64 := 0`, `+0x58 := 0`, **`+0x136 := 1`**, state `+0x54 := 0`, order `+0x50 := 0`. Net effect: the unit stands
@@ -295,7 +294,7 @@ words", read with `FUN_0053baf0` in the same order), then `+0xd4` and `+0xd8` (i
 
 | Step | Routine | Writes |
 |---|---|---|
-| a | `FUN_0052d16b` | `u32 server+0x20`; then the **player list** (`FUN_00546610`, §6.6) |
+| a | `FUN_0052d16b` | `u32 [0x68d2c4]+0x20` = the player manager's **next player number** (constructor 1; the add routine `0x5165dd` gives the lowest free number and sets the word to number + 1 when it is not below it; 2 in a town save, highest number + 1 in a mission; CONFIRMED); then the **player list** (`FUN_00546610`, §6.6) |
 | b | vtable `[0]` of `[server+0x7c]+0xc` (store) / `[1]` on load | a polymorphic object; not decoded |
 | c | `u8` loaded flag | 0 = town save, the stream continues at `FUN_0057a951` (item e); 1 = mission |
 | d | flag 1: `FUN_0052c3da` = building list (`FUN_005462b0`, `Building`); `FUN_0052d5cb` = spell-effect list (`FUN_00546850`, `SpellEffect`); `FUN_00550008` map layer; `FUN_0057468d` script state (only `if DAT_0066832c == 0` on load, always on store); `FUN_0052d5b2` = **Sack** list (`FUN_00546750`, ground sacks / items on the map, INFERRED); `FUN_0053bbd0` = virtual-caster list | |
@@ -310,9 +309,9 @@ the path finder only when `DAT_0066832c == 0` (before the script state), recompi
 | Order | Type | Field | Meaning |
 |---|---|---|---|
 | 1 | CString | `+0x18` | player name |
-| 2 | u16 | `+4` | slot id |
-| 3 | u32 | `+8` | colour (constructor 1) |
-| 4 | 8 bytes | `+0x10` | the map record's flags and money |
+| 2 | u16 | `+4` | player number; the human is added first and is 1 (CONFIRMED `0x5165dd`) |
+| 3 | u32 | `+8` | colour (constructor 1; the map loader writes the record's colour only into the players it creates, `0x5612af`-`0x561412`, so the single-player human keeps 1; CONFIRMED) |
+| 4 | 8 bytes | `+0x10` | the login id pair set at the join (`0x4f1743`, `0x4f1749`; constructor 0), not the map record's flags and money; single player finds its player by name alone (`0x4f12a6`-`0x4f12ff`), the engine writes 0 |
 | 5 | u8 | `+0xa44` | difficulty |
 | 6 | u32 | `+0x2c` | 1 = computer-controlled |
 | 7 | u16 | `+0x30` (load copies to `+0x32`) | the player's own sight bit: `1 << (abs(id) & 15)` for a human, 0 for a computer player (CONFIRMED `0x5166c4`-`0x516790`); `+0x32` = this bit with those of the players sharing vision |
@@ -384,7 +383,7 @@ Class identities (name strings read at the `CRuntimeClass.name` pointers): `0x5f
 | `FUN_0051c6b5` | **SpellEffect** (vtable `0x5d1060`) | base; u8 `+0x40`; u8 `+0x41` |
 | `FUN_0052db3e` | **VirtualCaster** (vtable `0x5d0e78`) | base; u8 `+0x3c`; 6 raw bytes at `*(+0x40)` (a 6-byte sub-object built by `FUN_0055b95f`, INFERRED the same "effect6" as the cell record's `+0x34..+0x39`) |
 | `FUN_0052d8de` | **Sack** (vtable `0x5d1530`) | base; u32 `+0x3c`; then `FUN_0052da4d` |
-| `FUN_0052da4d` | Sack / unit pack (also unit `+0x7c`) | `FUN_00546970` = counted list of **Item** pointers (`FUN_00522e40`); u32 `+0x1c`; u32 `+0x20` |
+| `FUN_0052da4d` | Sack / unit pack (also unit `+0x7c`) | `FUN_00546970` = counted list of **Item** pointers (`FUN_00522e40`); u32 `+0x1c` (insertion index, constructor `0x5299b3` 0x7fff); u32 `+0x20` = **the total weight**, sum of item `+0x4a` x `+0x42` (CONFIRMED: added in `FUN_00529ae2`, taken off in `FUN_00529fb6`) |
 | `FUN_0052d65a` | **Item** (vtable `0x5d1388`) | base; `FUN_00546410` (counted list of **Effect** pointers, `FUN_0051ca31`); i16 `+0x40`; i16 `+0x42`; u8 `+0x44`, `+0x45`, `+0x46`; u16 `+0x48`, `+0x4a`; u8 `+0x47`. Load: `+0x3c = FUN_00439df0(+0xc)` when `+0xc < FUN_0053e1c0()` (item type table) else 0 |
 | `FUN_0051c5ed` | **Effect** (vtable `0x5d1178`) | base; u8 `+0x3c`; u8 `+0x3d`; u32 `+0x40`; i16 `+0xc` |
 | `FUN_0051c505` | unit `+0x140` (CArray of **Spell** pointers, vtable `0x5d0b20`) | u32 `+0x18`; u32 `GetSize`; then elements `1 .. GetSize-1` as MFC **Spell** pointers (element 0 is not saved) |
@@ -505,7 +504,7 @@ object tables); they are dead fields kept in the format. **Single player: all el
 **Corrections to 6.5-6.11.**
 * **The first `0xc` raw bytes of every object are its Position, not vtable / id / `+8`** (CONFIRMED asm `0x52cfa9`: `FUN_0052cf8d` calls `FUN_0054ffd1` with `ECX = *(object + 0x10)`; that routine is `memcpy 0xc`). Layout (unit-struct "Position"): `+0` cell x u8,
   `+1` cell y u8, `+2` u16 packed `(y << 8) + x`, `+4` / `+5` sub-cell x / y (`0x80` = cell centre; full coordinate = cell * 256 + sub), `+8` u32 stale pointer to the map object (`0x670e48`), `+6 / +7` unnamed. This is where a unit's **position** is saved
-  (`Base.pos`, `serverblocks.POSITION`, `position_raw`). The earlier INFERRED `VT_*` constants and `raw12(vtable, id, d08)` helper (town saves) write other bytes there; harmless for a hero that is placed by the town, wrong for a mission unit: use `position_raw`.
+  (`Base.pos`, `serverblocks.POSITION`, `position_raw`). An object that was never on a map holds the constructor's value (`0x54fa22`: cell 0 / 0, sub-cell `0x80` / `0x80`, no map = `position_raw(0, 0)`), which the town saves write; the start placement overwrites it (`0x4f2f32`).
 * **`group + 0x20` is an embedded `CList<u16>`** (CONFIRMED group ctor `FUN_0052ae43`: `FUN_0053c3f0` list base at `+0`, `FUN_005420f0(10)` at `+0x20`, `0x1c` bytes up to `+0x3c`, GroupAI record at `+0x3c`, `+0x40 / +0x44` = 0, `+0x48 / +0x4c` = 0 and not saved).
 * Unit store order of the head (assembly `0x52c618`, CONFIRMED): base, effects, `+0x1c8` list, `+0x1e4` list, then raw `0x18` at **`unit+0xa6`**, `0x16` at **`+0xbe`**, `0x18` at **`+0x114`**, `0x40` at **`+0xd4`**, `0xb4` at `*(unit+0x1c0)` (mover), `0xb8` at `*(unit+0x1c4)` (brain) + its `CList<u16>`.
 
@@ -616,14 +615,15 @@ player list, unit container, loaded flag, the two `0xbadface1`, the 400-byte blo
 container; the weapon is one `Item` in `+0x74` and slot 1). Loaded flag 1: the bytes between the flag and the `0xbadface1` pair stay `mission_raw` (the pair is searched at 408 / 409 bytes from the end).
 Facts settled while building it (REA this round):
 * **Groups are inline (CONFIRMED `FUN_0052c3f3`)**: `u32 count`, then `FUN_0052d932` bodies back to back, no class tag (store walks the list and writes the count first; load allocates `0x50` bytes per group).
-* **Object base (CONFIRMED `FUN_0052cf8d`, `FUN_0054ffd1`)**: the first `0xc` raw bytes are the object's **Position** (6.12; this entry's earlier "vtable, `+4`, `+8`" reading was wrong), then the listed fields. Town saves still write the old `raw12(VT_*, id, d08)` bytes there (inert for a placed hero, INFERRED).
+* **Object base (CONFIRMED `FUN_0052cf8d`, `FUN_0054ffd1`)**: the first `0xc` raw bytes are the object's **Position** (6.12), then the listed fields.
 * **Item (CONFIRMED `FUN_0052d65a`, `FUN_005241bf`, `FUN_00544160`)**: `+0x40` is the 16-bit item code (the `.a2c` code), `+0x42` the stack count, `+0x1c` the price, `+8 != 0` the "new" mark
   (the net writer sets flag `0x40` and clears it), the effects list at `+0x20` (Effect: kind `+0x3c` = the data.bin stat id, flags `+0x3d`, `+0x40` u32 = `a | b << 8` for kinds 44-48, `a | charges << 16` for castSpell 41,
   as the wire bytes `+0x40 / +0x41 / +0x42`). `+0xc` is an index into a table of `0x44`-byte records (`FUN_00439e30`): the class record index, written `code & 31` / special `code & 0xff`. `+0x45` = quality, `+0x46` = material (CONFIRMED `FUN_00544120`: code = `+0x46 << 12 | class << 8 | +0x45 << 5 | +0xc`). `+0x47`: only the serialiser touches it (whole listing searched), written 0.
 * **Spell book (CONFIRMED `FUN_0051c29e`)**: a CArray indexed by the spell number (`SetAt(n, spell)`); the stream writes `GetSize` and the elements `1 .. GetSize-1`, null for an unknown spell, so the
   `.a2c` spell mask is the set of non-null elements (`Spellbook.mask`, `from_mask`). Spell object: u8 spell number (`+8`), u8 `+9`, u8 `+0xa`, u16 `+0xc`, u32 `this`.
 * **Unit order re-checked (CONFIRMED `FUN_0052c618`)**: the 14 u16 are `+0x84 .. +0x9e` in offset order (body, reaction, mind, spirit, speed, `+0x8e`, `+0x90`, `+0x92`, HP, max HP, `+0x98`, mana, max mana, `+0x9e`),
-  then u8 `+0xa2`, `+0xa3`, u16 `+0xa0`, i16 `+0xa4`; the table of 6.8 stands.
+  then u8 `+0xa2`, `+0xa3`, u16 `+0xa0`, i16 `+0xa4`; the table of 6.8 stands. `+0x8e` / `+0x90` / `+0x92` = equipped weight, load (`+ pack weight / 2`), capacity (human `Body * 10 + 1`, monster 300 from the constructor `0x50ecf6`). **They must be right in the file**:
+  the load does not recompute them, and `FUN_0050f065` (every pickup / equip / pack change) divides by the capacity (`0x50f083`), so a 0 there is a division by zero in the exe (CONFIRMED; `savegame.load_words`).
 * **Town-save values (CONFIRMED `FUN_004ebd5f` step 7)**: the end of a mission resets `+0xd4` (scenario id) := 0, `+0x94` (loaded flag) := 0 and both tick counters := 0, so a town save writes tick 0, block 0,
   scenario 0, loaded 0.
 * **Scenario.dll block (CONFIRMED by disassembling `ScenarioSave` `0x10003585` / `ScenarioLoad` `0x10003686`, `Scenario.dll`)**: the saved list is the **available list** (`0x10035f90`; `ScenarioLoad` re-adds it
@@ -634,7 +634,7 @@ Facts settled while building it (REA this round):
   `n` entry pairs are unknown (written 0 / empty).
 
 **Engine mapping (L10c, `engine/savegame.py`, `CampaignGame.to_save(description)` / `CampaignGame.from_save(save)`).** `to_save` -> `saves.SaveGame` (`.pack()` = the file); `from_save(SaveGame | bytes)`.
-* Stream: one human `Player` (name = main hero, `+0xa44` = difficulty, gold / kills / hero deaths with the xor / clamp rules, `+0x38` = the main hero's id, `+0x44` table = `CampaignGame.knowledge` (the kill counts per unit type), the `0x24`
+* Stream: one human `Player` (number 1, sight bit 2, next number 2; the only one the exe keeps, section 4 step 6; one group is a valid set: `FUN_004f2c83` drops the empty ones; name = main hero, `+0xa44` = difficulty, gold / kills / hero deaths with the xor / clamp rules, `+0x38` = the main hero's id, `+0x44` table = `CampaignGame.knowledge` (the kill counts per unit type), the `0x24`
   block = the constructor's: formation 2, party-AI byte `0xff`; the client sends its own options again at the game start), one `Group` holding the roster in list order, the unit container naming the same units. A human hero is a `Humanoid`: items as Item objects (equipment slots 1..12 = `Unit.equipment`, `+0x74` / `+0x78` =
   slots 1 / 2, the pack = `Unit.pack` + `pack_index`, `+0x1c`), spell book from `Unit.spellbook`, XP pools / best school in the `+0x23c` block, `+0x130` = pool sum, name `+0x80` (the template name when `Unit.name` is empty),
   `+0x14c` = hero number (low word of the packed field), `+0xc` = data.bin index of the template (`UnitType.index`), `+0xe` = unit type, `+0x4a` movement type, `+0x4b` = face | gender << 7.
@@ -649,8 +649,7 @@ Facts settled while building it (REA this round):
   Not modelled by `CampaignGame`, kept raw / default: the 11 option words and the debug block (zeros), the client tree (`CampaignGame.client_state`), the nine hotkeys (`hotkeys`), the slot text.
 * Scenario block: variables <-> `Campaign.vars` (non-zero only), shop table row `town * 4 + block` <-> `Campaign.shop[town]` (towns with any non-zero value), available list <-> `Campaign.available` in order with the
   `(x, y, x, y)` rectangles from `Scenario.dll` (zeros without the install).
-* INFERRED (needs a real save to confirm): one human player and one group in a town save; `server+0x20` = 0; map name empty; the item vtable / `+0xc` choice; the `+0x1c / +0x20` pack
-  words (`0x7fff`, 0); the group's `+0x20` object = `CList<u16>`; the mover / brain defaults above; that the loader accepts a hero without the `+0x1a8` kill list (it is not in the serialiser).
+* INFERRED (needs a real save to confirm): map name empty; the item `+0xc` choice; the group's `+0x20` object = `CList<u16>`; the mover / brain defaults above; that the loader accepts a hero without the `+0x1a8` kill list (it is not in the serialiser).
 
 **L10f additions** ([save](../engine/save.md) 6-8): `saves.damaged` (decorator: damaged values -> `ValueError`), `ClientState.extra` (unknown `.reg` keys survive), `engine/savemerge.py` (what the engine does not model survives a load -> save of an original file), `engine/saveinfo.py` (`save-info` / `save-diff`), `engine/famehall.py`.
 
@@ -676,5 +675,5 @@ Auto-saves (shell): `game9999.sav` = `Shell.mission_start_save` after the sessio
 
 * **L10e-B, VERIFY IN GAME:** (a) the group `+0x1c` tags and the unit `+0x44` wrapper word (DECISIONs the exe never reads as such). The engine side is settled headlessly: `tests/test_engine_missionsave.py` (`test_resume_equals_no_save_in_a_fight`, `test_every_campaign_map_resumes_exactly`) compares save -> load -> N ticks with an uninterrupted run on the full state, and the words do no harm there; only the exe reading them is open; (b) a mission save made by the original loads here (the derived path) and resumes plausibly (party, map, script values, fog).
 * No original `game%d.sav` exists in the install (`samples/allods2_en_gog` holds only `famehall.dat`), so the INFERRED parts of 7 / 7.1 can be settled only against a save the user makes in the original.
-* L10c INFERRED items (7, "Engine mapping"): the player / group set of a town save, the derived unit blocks (mover, brain), the pack `+0x20` word; VERIFY IN GAME: save a town in the original, parse it with `parse_save` + `ServerStream.parse`, compare with `to_save`.
+* L10c INFERRED items (7, "Engine mapping"): the derived unit blocks (mover, brain); VERIFY IN GAME: save a town in the original, parse it with `parse_save` + `ServerStream.parse`, compare with `to_save`.
 

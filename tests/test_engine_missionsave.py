@@ -263,7 +263,8 @@ def test_the_stream_holds_players_groups_units_structures_piles_and_script():
     save = M.world_to_save(w, description="x")
     st = SS.ServerStream.parse(save.stream)
     assert st.loaded == 1 and st.tick == w.tick and st.block == (w.tick + 1) >> 4
-    assert {p.w04 for p in st.players} == set(w.players)
+    assert {p.w04 for p in st.players} == set(w.players) and st.d20 == max(w.players) + 1
+    assert all(p.b10 == bytes(8) and (p.d08 == 1 or not w.players[p.w04].human) for p in st.players)
     n = len(w.units) + len(w.corpses) + (len(w.script.phased) if w.script else 0)
     assert len(st.units) == n == len(st.container)
     assert len(st.mission.buildings) == sum(1 for o in w.objects.values() if o.kind != "object")
@@ -363,6 +364,7 @@ def test_a_human_is_stored_with_effective_words_and_its_bonuses_apart():
     assert tuple(x.words[0:4]) == st.attrs and struct.unpack_from("<4b", x.blk_d4) == tuple(e - b for e, b in zip(st.attrs, base))
     assert struct.unpack_from("<6h", x.blk_a6, 2) == savegame.effective_skills(h.skills, st.skill_bonus)
     assert struct.unpack_from("<6h", x.blk_114, 2) == tuple(h.skills)
+    assert (x.words[6], x.words[7]) == (st.load, st.capacity)             # `FUN_0050f065` divides by the capacity
     assert x.words[4] == movement.unit_speed(h) and x.w_a0 == follow.mana_reserve(h) == 95 * h.mana_max // 100
     assert x.w_a4 & 0xFFFF == combatstats.human_sight_word(h, st)
     more = B.BLK_BE.decode(x.blk_d4[B.BLK_D4_ARMOUR:])

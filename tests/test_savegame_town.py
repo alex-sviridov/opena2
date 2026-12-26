@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 
 from allods2.formats import saves as S
+from allods2.formats import serverblocks as B
 from allods2.formats import serverstream as SS
 from allods2.formats.mfc import ArchiveError
 from engine import campaign as CG
@@ -21,16 +22,16 @@ from test_progression import human
 # --- the typed stream -----------------------------------------------------------------------------------------------------------------
 
 def eff(kind, value, ptr):
-    return SS.Effect(SS.Base(SS.raw12(SS.VT_EFFECT), 0, 0, 0, 0, 0, 0, ptr, 0), kind, 0, value, 0)
+    return SS.Effect(SS.Base(B.position_raw(0, 0), 0, 0, 0, 0, 0, 0, ptr, 0), kind, 0, value, 0)
 
 
 def item(code, ptr, effects=(), count=1, new=False):
-    return SS.Item(SS.Base(SS.raw12(SS.VT_ITEM, 0, int(new)), 0, code & 31, 0, int(new), 0, 600, ptr, 0x111), list(effects), code, count, 2, 1, 2, 3, 4, 5)
+    return SS.Item(SS.Base(B.position_raw(0, 0), 0, code & 31, 0, int(new), 0, 600, ptr, 0x111), list(effects), code, count, 2, 1, 2, 3, 4, 5)
 
 
 def hero(n, ptr, owner, weapon=None, shield=None, pack=(), spells=None, humanoid=True):
     slots = [weapon, shield] + [None] * 10
-    u = SS.Unit(base=SS.Base(SS.raw12(SS.VT_HUMANOID, n, 0), n, 26, 3, 0, 0, 0, ptr, owner), effects=[eff(9, 0x00050003, ptr + 1)], list1c8=[1, 2, 3],
+    u = SS.Unit(base=SS.Base(B.position_raw(n, n), n, 26, 3, 0, 0, 0, ptr, owner), effects=[eff(9, 0x00050003, ptr + 1)], list1c8=[1, 2, 3],
                 brain_list=[0xFFFF], weapon=weapon, second=shield, name="Hero %d" % n, words=tuple(range(14)), w_a4=-300, packed=0x01000000 | n,
                 pack=SS.Pack(list(pack), 0x7FFF, 7), spells=spells, d5c=5, b48=9, blk_a6=bytes(range(0x18)), mover=bytes(range(0xB4)), brain=bytes(range(0xB8)),
                 hum=SS.Humanoid(bytes(range(0x18)), slots) if humanoid else None)
@@ -241,8 +242,23 @@ def test_hero_fields_go_to_the_unit_offsets():
     pools = struct.unpack("<6I", u.hum.block)
     assert pools[0] == 3 and sum(pools[1:]) == u.d130
     assert struct.unpack_from("<6h", u.blk_a6, 2)[3] == 20                 # school 3 skill 20 (the creation call)
-    assert (st.players[0].w30, st.players[0].b41, st.players[0].d_a5c) == (1 << (st.players[0].w04 & 15), 0, 95)      # not in a mission
+    p = st.players[0]
+    assert (p.w04, p.d08, p.b10, p.w30, p.b41, p.d_a5c, st.d20) == (1, 1, bytes(8), 2, 0, 95, 2)      # the first player added, the next number 2; not in a mission
+    assert u.base.raw12 == B.position_raw(0, 0)                            # the constructor's Position: no cell yet
+    assert u.words[7] == u.words[0] * 10 + 1 and u.words[6] == u.words[5] + u.pack.d20 // 2      # capacity, load
     assert u.pack is not None and u.pack.d1c == 0x7FFF and u.mover[:2] == b"\x40\x40" and u.brain[0x71] == 1
+
+
+def test_pack_weight_and_load_words():
+    items = [item(0xE05, 0x10, count=3), item(0x305, 0x20)]               # weight 4 each
+    pack = SS.Pack.of(items)
+    assert (pack.d1c, pack.d20) == (0x7FFF, 16)
+    worn = [items[1], None]
+    assert SG.load_words(30, worn, pack) == (4, 12, 301)
+    assert SG.load_words(None, [], pack) == (0, 8, 300)                    # a monster keeps the constructor's capacity
+    assert SG.load_words(30, [], None) == (0, 0, 301)
+    pack.d20 = 64000
+    assert SG.load_words(30, [], pack)[1] == 32000
 
 
 def test_recruited_hero_is_saved_and_numbers_survive():
