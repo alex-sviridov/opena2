@@ -284,18 +284,20 @@ def template_gear(t, items, mage=None):
     """The human template's equipment strings as the constructor equips them (`FUN_005145d1`, `FUN_00512573` per string): `{slot: resolved item}`
     with the creature slots 1 weapon, 2 second hand, the armour's own `Slot` (a later string for a slot replaces the earlier one), the items the
     carrier cannot use refused (`suitable_for` bit 1 fighters / 2 mages), and a two-handed weapon next to a shield dropping the weapon from the slot
-    (it goes to the pack).  Returns (equipped, displaced) where `displaced` lists the items that went to the pack, in the order they did."""
+    (it goes to the pack).  A monster (`FUN_00511959`): two strings, `Shield` in the text makes a shield, anything else a weapon, nothing is refused.
+    Returns (equipped, displaced) where `displaced` lists the items that went to the pack, in the order they did."""
+    human = t.kind == prog.unitstats.HUMAN
     if mage is None:
         mage = t.get("mana_max", -1) > 0
     equipped, displaced = {}, []
     for slot, text in enumerate(t.equipment):
         if not text.strip():
             continue
-        r = items.parse_equipment(text, slot)
+        r = items.parse_equipment(text, slot if human else int("Shield" in text))
         item = items.resolve(*r) if r else None
         if item is None:
             continue
-        if not item.defn.can_use(mage):
+        if human and not item.defn.can_use(mage):
             displaced.append(item)                  # refused by `FUN_00512573`: `FUN_00512638` files the item in the pack
             continue
         if item.defn.kind == WEAPON:

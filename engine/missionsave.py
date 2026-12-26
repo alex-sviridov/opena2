@@ -353,6 +353,24 @@ def _item_obj(it, table, holder, out):
     return savegame.item_object(it, table, holder, out.ptr)
 
 
+def _loadout(world, u):
+    """(`{slot: item}`, pack items) the exe's unit object holds.  The engine leaves a unit on its template's equipment strings until something touches the
+    loadout; the exe has the item objects from the constructor on, for monsters too (`FUN_00511959`, `FUN_005145d1`).  A dead unit gave everything to the pile
+    (`FUN_00510a70`); only a monster's weapon that nobody can use (class parameter 15 = 0) stays on it."""
+    from engine.sim import gear
+    if u.state == W.DEAD:
+        if u.human or u.stats is None or world.item_table is None:
+            return {}, []
+        weapon = gear.template_loadout(world, u)[0].get(gear.SLOT_WEAPON)
+        r = gear.resolve(world.item_table, weapon) if weapon is not None else None
+        return ({gear.SLOT_WEAPON: weapon} if r is not None and r.defn.fields.get("suitable_for", 0) == 0 else {}), []
+    if u.equipment:
+        return gear.slots_of(u), u.pack
+    if u.stats is None or world.item_table is None:
+        return {}, u.pack or [S.Item(c, 1, 0, tuple(u.carried_mods[i]) if i < len(u.carried_mods) else ()) for i, c in enumerate(u.carried)]
+    return gear.template_loadout(world, u)
+
+
 def _effect_objs(effects, out, holder):
     from engine import savegame
     return [savegame.effect_object(e, holder, out.ptr) for e in effects]
@@ -461,12 +479,9 @@ def unit_object(world, u, out, table, owner_ptr, off_map=False):
     elif not u.human and u.stats is not None:
         sight = perception._scan_range(u, world) << 8
     uptr = out.unit[u.id]
-    items_in = list(u.equipment) + [None] * SS.SLOTS
-    slots = [_item_obj(it, table, uptr, out) for it in items_in[:SS.SLOTS]] if u.human else [None] * SS.SLOTS
-    pack_items = [_item_obj(it, table, uptr, out) for it in u.pack]
-    if not u.human and u.carried:
-        pack_items = [_item_obj(S.Item(c, 1, 0, tuple(u.carried_mods[i]) if u.carried_mods else ()), table, uptr, out) for i, c in enumerate(u.carried)]
-    pack_items = [p for p in pack_items if p is not None]
+    slots_in, pack_in = _loadout(world, u)
+    slots = [_item_obj(slots_in.get(i + 1), table, uptr, out) for i in range(SS.SLOTS)]
+    pack_items = [p for p in (_item_obj(it, table, uptr, out) for it in pack_in) if p is not None]
     pack = SS.Pack.of(pack_items, u.pack_index) if (u.human or pack_items) else None
     load = savegame.load_words(attrs[0] if u.human else None, slots, pack)
     flags = (2 if u.spellbook is not None else 0) | (4 if u.mana_max > 0 else 0) | (8 if off_map else 0)
@@ -506,7 +521,6 @@ def unit_object(world, u, out, table, owner_ptr, off_map=False):
     if u.human:
         obj.hum = SS.Humanoid(struct.pack("<6I", u.best_school, *(tuple(u.xp) + (0,) * 5)[:5]), slots)
         obj.held = None
-        obj.weapon, obj.second = slots[0], slots[1]
     return obj
 
 
@@ -862,7 +876,7 @@ def unit_from_object(world, su, assets, owner, by_index, uid_of_ptr):
         u.attr_bonus, u.skill_bonus = attr_bonus if any(attr_bonus) else (), sk_bonus if any(sk_bonus) else ()
         pools = struct.unpack("<6I", su.hum.block)
         u.best_school, u.xp = pools[0], tuple(pools[1:])
-        u.equipment = tuple(savegame.stored_item(i) for i in su.hum.slots) if any(su.hum.slots) else ()
+        u.equipment = tuple(savegame.stored_item(i) for i in su.hum.slots)       # 12 entries even when all are empty: an undressed hero must not get the template's back
         u.pack = tuple(savegame.stored_item(i) for i in (su.pack.items if su.pack else ()))
         u.pack_index = su.pack.d1c if su.pack else 0x7FFF
         gear.sync_carried(u)

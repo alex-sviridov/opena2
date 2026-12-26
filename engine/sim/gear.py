@@ -153,21 +153,27 @@ def load_inputs(world, u):
     return gear_of(world, u), half
 
 
-def ensure_loadout(world, u):
-    """Give a human that still has the template's equipment strings an explicit loadout (the exe's objects exist from the constructor on): the same
-    items `human_stats` equips from the strings, the displaced ones in the pack in front of the carried section 8 items.  False when the unit cannot
-    have one (no item table, not a human)."""
-    if u.equipment:
-        return True
+def template_loadout(world, u):
+    """(slots, pack) of a unit that still has the template's equipment strings, as the exe's objects are from the constructor on: `{slot: item}` with the
+    items the strings equip, and the pack list (the displaced ones in front of the carried section 8 items).  Changes nothing."""
     table = world.item_table
-    if not u.human or u.stats is None or table is None:
-        return False
     equipped, displaced = cs.template_gear(u.stats, table)
     slots = {slot: make_item(table, cs.item_code(r), r.effects) for slot, r in equipped.items()}
     pack = [make_item(table, cs.item_code(r), r.effects) for r in displaced]
     for k, code in enumerate(u.carried):
         mods = u.carried_mods[k] if k < len(u.carried_mods) else ()
         pack_insert(table, pack, S.Item(code, 1, 0, tuple(mods)))
+    return slots, pack
+
+
+def ensure_loadout(world, u):
+    """Give a human that still has the template's equipment strings an explicit loadout (`template_loadout`).  False when the unit cannot have one
+    (no item table, not a human)."""
+    if u.equipment:
+        return True
+    if not u.human or u.stats is None or world.item_table is None:
+        return False
+    slots, pack = template_loadout(world, u)
     _store(u, slots)
     u.pack = tuple(pack)
     sync_carried(u)

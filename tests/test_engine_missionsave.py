@@ -468,3 +468,54 @@ def test_carriers_come_back_from_the_stream():
     sim = make_sim(v)
     run(sim, {}, 400)                                            # they burn out and clear their slots
     assert not v.carriers and not v.cell_fx
+
+
+@needs_data
+def test_units_on_their_template_equipment_are_stored_with_its_items():
+    from engine.sim import combatstats, gear
+    w, a, _ = fight()
+    before = state_json(w)
+    st = SS.ServerStream.parse(M.world_to_save(w).stream)
+    assert state_json(w) == before                                              # the writer does not touch the running world
+    humans = [u for u in w.units.values() if u.human and not u.equipment]
+    armed = [u for u in w.units.values() if not u.human and gear.template_loadout(w, u)[0]]
+    assert humans and armed
+    for u in humans + armed:
+        x = stream_unit(st, u)
+        equipped, _ = combatstats.template_gear(u.stats, w.item_table)
+        want = {s: combatstats.item_code(r) for s, r in equipped.items()}
+        assert [i.code if i else None for i in (x.weapon, x.second)] == [want.get(1), want.get(2)]
+        assert x.words[5] == sum(r.stats.weight for r in equipped.values())     # `FUN_0050f065` ran at every equip, a monster's too
+        if u.human:
+            assert {k + 1: i.code for k, i in enumerate(x.hum.slots) if i} == want
+
+
+@needs_data
+def test_a_dead_unit_keeps_only_a_weapon_nobody_can_use():
+    from engine.sim import gear
+    w, a, _ = fight()
+    human = next(u for u in w.units.values() if u.human and not w.players[u.owner].human)
+    human.state = W.DEAD
+    assert M._loadout(w, human) == ({}, [])
+    natural = real = 0
+    for u in w.units.values():
+        weapon = None if u.human else gear.template_loadout(w, u)[0].get(gear.SLOT_WEAPON)
+        if weapon is None:
+            continue
+        u.state = W.DEAD
+        usable = gear.resolve(w.item_table, weapon).defn.fields.get("suitable_for", 0) != 0
+        assert M._loadout(w, u) == ({} if usable else {gear.SLOT_WEAPON: weapon}, [])
+        real, natural = real + usable, natural + (not usable)
+    assert real
+
+
+@needs_data
+def test_an_undressed_hero_stays_undressed_after_a_load_through_the_stream():
+    from engine.sim import gear
+    w, a, h = geared_world()
+    gear._store(h, {})
+    h.pack = ()
+    gear.sync_carried(h)
+    gear.recompute(w, h)
+    v = M.world_from_save(without_blob(M.world_to_save(w)), a).world.units[h.id]
+    assert len(v.equipment) == gear.SLOT_COUNT and not gear.slots_of(v) and not v.pack
