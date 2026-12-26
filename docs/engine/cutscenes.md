@@ -75,4 +75,4 @@ Main menu button 2 (enabled whenever videos play; the exe enables it by the CD /
 ## Open questions
 
 - Audio details cannot be checked against the exe or the DLL (`smackw32.dll` is packed and the exe only hands it the file): the channel order of stereo (left / right, VERIFY BY EAR) and the cache rule of rarely used markers (frames decode to the exact stream end, which a wrong rule would break: that check stands).
-- The rest of [cutscenes-rea.md "Open questions"](cutscenes-rea.md): the 640x360 blit's `srcx` / `srcy` (needs eyes) and frame dropping in `smackw32.dll` (not answerable from the exe).
+- The rest of [cutscenes-rea.md "Open questions"](cutscenes-rea.md): frame dropping in `smackw32.dll` (not answerable from the exe).
