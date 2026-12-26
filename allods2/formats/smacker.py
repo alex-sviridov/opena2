@@ -147,6 +147,7 @@ class Frame:
     palette: np.ndarray                 # (256, 3) uint8
     audio: np.ndarray = None            # (n, 2) int16 interleaved, None when the frame has no audio chunk
     key: bool = False
+    dropped: bool = False               # the picture chunk was not decoded (`decode(sound=...)`): `pixels` is still the previous picture
 
 
 class Smacker:
@@ -190,8 +191,9 @@ class Smacker:
         return [i for i in range(7) if self.audio_rate[i] & 0x40000000]   # bit 30: the track exists
 
     # -- decoding ---------------------------------------------------------------------------------------------------------------
-    def decode(self):
-        """Yield every `Frame` in order (the picture and the palette persist between frames, as the library's)."""
+    def decode(self, sound=None):
+        """Yield every `Frame` in order (the picture and the palette persist between frames, as the library's).  `sound(audio)` is called for each frame between
+        its sound and its picture, the order of `SmackDoFrame`: True drops the picture chunk undecoded (cutscenes.md 4.1); the later deltas then paint over the old picture."""
         w, h = self.width, self.height
         pix = np.zeros((h, w), np.uint8)
         pal = np.zeros((256, 3), np.uint8)
@@ -214,8 +216,10 @@ class Smacker:
                     if t == 0 or audio is None:
                         audio = a
                     p += n
-            self._video(chunk[p:], pix)
-            yield Frame(i, pix.copy(), pal.copy(), audio, self.keys[i])
+            drop = bool(sound is not None and sound(audio))
+            if not drop:
+                self._video(chunk[p:], pix)
+            yield Frame(i, pix.copy(), pal.copy(), audio, self.keys[i], drop)
 
     @staticmethod
     def _palette(buf, old):

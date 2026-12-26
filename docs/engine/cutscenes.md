@@ -2,14 +2,14 @@
 
 Status: **m1 done** (decoder, fades, player screen, start-up chain, chapter triggers, Cut Scenes window); **nothing watched or heard yet: VERIFY IN GAME (section 7)**.
 What the exe does (REA, CONFIRMED with routine addresses): [cutscenes-rea.md](cutscenes-rea.md). Headers and the `.reg` fade engine: [shell.md 6](shell.md#6-videos-confirmed-headers-read-from-videores-moviesres-holds-only-shop--inn-bitmap-animations).
-Facts below are CONFIRMED when they cite the REA file, **INFERRED** otherwise (the decoder is checked by its output, not against `smackw32.dll`, which is packed).
+Facts below are CONFIRMED when they cite the REA file, **INFERRED** otherwise (the decoder is checked by its output, not against the decoder of `smackw32.dll`; the **timing** was read from the DLL, [cutscenes-rea.md 8](cutscenes-rea.md#8-the-timing-inside-smackw32dll)).
 
 ## 1. Steps
 
 | Step | What | Where |
 |---|---|---|
 | m1a | Smacker 2 decoder (video, palette, audio), C block loop | `allods2/formats/smacker.py`, `allods2/native/smk.c`, `tools/validate_smk.py`, `tests/test_smacker.py` |
-| m1b | frame source: code -> files, `.reg` fades, `Run` | `engine/cutscene.py`, `tests/test_engine_cutscene.py` |
+| m1b | frame source: code -> files, `.reg` fades, `Run`; the timing rule `Pacer` (4.1) | `engine/cutscene.py`, `tests/test_engine_cutscene.py`, `tests/test_engine_cutscene_pacing.py` |
 | m1c | `Cutscene` screen, `Video` scene op, `Services.pcm`, start-up chain, mission-victory / town-leave triggers, seen mask | `engine/shell/cutscene.py`, `startup.py`, `machine.py`, `backend_pygame/*`, `tests/test_engine_cutscene_shell.py` |
 | m1d | the CUT SCENES window (main menu button 2) | `engine/shell/cutlist.py` |
 
@@ -33,11 +33,11 @@ Little-endian; the bit stream is read **LSB first**.
 
 **Audio (packed).** u32 unpacked size, then bits: present, stereo, 16-bit; `2^(stereo + bits16)` small trees (present bit, tree, end bit); the predictors (right channel first, 16 bits LSB first); then per sample a delta (low byte tree, high byte tree of the channel) added to the channel predictor, channels interleaved. The first frame carries 94,080 bytes (one second plus), later frames 5,880 bytes (22,050 / 15 x 4).
 
-**Cost.** Python reference 75 ms per frame; the C block loop (`smk.c`, built on first use like the other native libraries, `ALLODS2_NATIVE`) plus the Python audio decode 13 ms per frame against the 66.7 ms budget. `tools/validate_smk.py` decodes the whole install with the Python path, checks the stream ends and the audio length, and compares the C pictures hash for hash.
+**Cost.** Python reference 75 ms per frame; the C block loop (`smk.c`, built on first use like the other native libraries, `ALLODS2_NATIVE`) plus the Python audio decode 13 ms per frame against the 66.7 ms budget (another run on teleport and crown, 2026-12: 9-10 ms with C, 118-125 ms without; what that means for late frames: 4.1). `tools/validate_smk.py` decodes the whole install with the Python path, checks the stream ends and the audio length, and compares the C pictures hash for hash.
 
 ## 3. The frame source (`engine/cutscene.py`)
 
-`video_paths(fs, code)` = `video\<cutpaths.txt line code>\NN.smk` for NN = 1.. while the file exists (the exe tries all 99 and skips gaps, REA 1; only `01` exists). `Fades` = shell.md 6 exactly (a record starts on `startframe`, `fade += (end - start) / len` in float32, palette = `trunc(byte * fade)`, a finished fade keeps its palette until the Smacker palette changes). `Run.step()` returns the next `CutFrame` (pixels, faded palette, audio).
+`video_paths(fs, code)` = `video\<cutpaths.txt line code>\NN.smk` for NN = 1.. while the file exists (the exe tries all 99 and skips gaps, REA 1; only `01` exists). `Fades` = shell.md 6 exactly (a record starts on `startframe`, `fade += (end - start) / len` in float32, palette = `trunc(byte * fade)`, a finished fade keeps its palette until the Smacker palette changes). `Run.step()` returns the next `CutFrame` (pixels, faded palette, audio, `dropped`).
 
 ## 4. The player and its triggers
 
@@ -49,10 +49,30 @@ Little-endian; the bit stream is read **LSB first**.
 | Key down (incl. Alt), left or right button **press** abort **everything** still to play; releases, moves, the wheel, the middle button do nothing | REA 2 |
 | Start-up: publisher, then nival, then the intro; an abort anywhere goes to the menu (it skips the rest, incl. the intro) | REA 3 |
 | Mission victory: the code `ScenarioLeaveLocation` returned (>= 0) plays before the next screen; leaving a town (`0x42d`): same | REA 6 |
-| Every due frame is decoded (the delta frames need them) and the newest shown; the last frame ends the video at once | REA 2 (the exe spins `SmackWait`, never skips) |
+| One frame per step, clocked by the sound; a picture that is more than half a second late is dropped; the last frame ends the video at once | 4.1, REA 2, 8 |
+| Without the window focus the video stands still while the queued sound plays out | 4.1, REA 2 |
 | The video audio ignores the volume sliders in the exe (no volume call); **DECISION**: the engine plays it at full volume but is silent when `mute` is set (`--mute`) | REA 2 |
 
-Engine flow: `TownCore` events `("cutscene", code)` -> `Shell.pending_cuts` (`drain_town`, also called by the game screen right after `mission_over`) -> `Shell.go` redirects the next move through the `cutscene` screen (`then` = the screen it was going to) when `Services.video` is true. Without a video backend (`Services.video` False: the tests, `--no-video`) nothing is redirected and the start-up logs `video skipped: <name>` as before. `Services.pcm(samples, rate)` queues the audio on the last mixer voice (`Audio.pcm`), `pcm_stop` cuts it; `Video(pixels, palette, x, y)` is the scene op (palette lookup in the backend). Not built: the network switch (`0x436`, play intro + close).
+Engine flow: `TownCore` events `("cutscene", code)` -> `Shell.pending_cuts` (`drain_town`, also called by the game screen right after `mission_over`) -> `Shell.go` redirects the next move through the `cutscene` screen (`then` = the screen it was going to) when `Services.video` is true. Without a video backend (`Services.video` False: the tests, `--no-video`) nothing is redirected and the start-up logs `video skipped: <name>` as before. `Services.pcm(samples, rate)` queues the audio on the last mixer voice (`Audio.pcm`), `pcm_stop` cuts it (also between two videos, as `SmackClose` does), `pcm_pos` = the sample frames played since then, `focused` = the keyboard focus; `Video(pixels, palette, x, y)` is the scene op (palette lookup in the backend). Not built: the network switch (`0x436`, play intro + close).
+
+### 4.1 Late frames (`engine/cutscene.py` `Pacer`; CONFIRMED, [cutscenes-rea.md 8](cutscenes-rea.md#8-the-timing-inside-smackw32dll))
+
+The clock is the **play position of the video's own sound**; the pacer gets it as an argument and has no clock of its own.
+
+| Rule | Value |
+|---|---|
+| Frame `k` is due | position + 8 bytes >= `base + k * frame time` |
+| Its picture is dropped | position >= `base + (k + 1) * frame time + 0.5 s`: 567 ms after the due time at 15 fps. No limit on the drops in a row, the last frame is not spared |
+| What a drop skips | only the picture chunk, which is **never decoded**: the old picture stays and later deltas paint over it, so blocks can be stale until they are painted again. The sound is still queued, and the palette and the fades still advance (the new palette colours the old picture) |
+| The sound ran dry | the next chunk gets silence in front up to the one-second lead and `base` moves by it: the video is on time again, nothing is dropped for that pause |
+| Less sound than video | `base` moves to the end of the sound |
+| No sound track | wall clock; a frame more than one frame time behind restarts the schedule from now. Nothing is ever dropped |
+| Focus lost | no frame, palette or new sound; the queued second plays out. Back before it ends: the video is late and may drop; after: silence, no drop |
+
+There are no subtitles or overlays in the player, so nothing else depends on it. **DECISION**: with `mute` or without a sound device the engine uses the rule of a video without sound; there the first frame shows at once (the DLL waits one frame time). **DECISION**: a headless SDL driver counts as focused.
+The mixer has no position query: `Audio.pcm_pos` = the Sounds that ended + the time since the current one began, never past the queued data.
+
+**In practice** (the real decoder, screen and painter with the dummy SDL drivers at 640x480, teleport and crown): with the C loop no frame is dropped (0 of 167, 0 of 234; worst lag under 0.2 s). Without it the Python decoder needs about 1.8 frame times per frame, and about half of the pictures are dropped (84 of 167, 121 of 234) from frame 20 on, while the sound keeps its pace (11.3 s for 11.1 s, 16.1 s for 15.6 s).
 
 ## 5. The CUT SCENES window (`engine/shell/cutlist.py`, REA 5)
 
@@ -74,5 +94,5 @@ Main menu button 2 (enabled whenever videos play; the exe enables it by the CD /
 
 ## Open questions
 
-- Audio details cannot be checked against the exe or the DLL (`smackw32.dll` is packed and the exe only hands it the file): the channel order of stereo (left / right, VERIFY BY EAR) and the cache rule of rarely used markers (frames decode to the exact stream end, which a wrong rule would break: that check stands).
-- The rest of [cutscenes-rea.md "Open questions"](cutscenes-rea.md): frame dropping in `smackw32.dll` (not answerable from the exe).
+- Audio details were not checked against the DLL (only its timing was read; the exe just hands it the file): the channel order of stereo (left / right, VERIFY BY EAR) and the cache rule of rarely used markers (frames decode to the exact stream end, which a wrong rule would break: that check stands).
+- The rest: [cutscenes-rea.md "Open questions"](cutscenes-rea.md#open-questions).

@@ -78,7 +78,13 @@ def make_services(a, audio, settings, parser_args=None):
     def pcm_stop():
         if audio is not None and hasattr(audio, "pcm_stop"):
             audio.pcm_stop()
-    return Services(sound=sound, stop=stop, loop=loop, speech=speech, music=music, tracks=tracks, music_track=music_track, log=log.info, apply_settings=apply, save_settings=save, pcm=pcm, pcm_stop=pcm_stop)
+
+    def pcm_pos():
+        return audio.pcm_pos() if audio is not None and hasattr(audio, "pcm_pos") else None
+
+    def focused():
+        return pygame.display.get_driver() in ("dummy", "offscreen") or pygame.key.get_focused()        # a headless driver never has the focus
+    return Services(sound=sound, stop=stop, loop=loop, speech=speech, music=music, tracks=tracks, music_track=music_track, log=log.info, apply_settings=apply, save_settings=save, pcm=pcm, pcm_stop=pcm_stop, pcm_pos=pcm_pos, focused=focused)
 
 
 class ShellGame:

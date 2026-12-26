@@ -8,6 +8,8 @@ once by `allods2.formats.sound.to_wav` into cached `mixer.Sound`s played on the 
 import io
 import time
 
+import numpy as np
+
 from allods2.formats import sound as snd
 from allods2.formats import soundtable
 from engine.audio import mix
@@ -235,6 +237,9 @@ class MusicPlayer:
         return True
 
 
+PCM_AHEAD = FREQUENCY // 2                                  # the next Sound of the video audio is queued when so much of the current one is left (half of the videos' one-second lead)
+
+
 class Audio(NullAudio):
     """`NullAudio` + the device.  `Audio.ok` is False when the mixer would not open (SDL has no audio device): everything then stays silent."""
 
@@ -243,6 +248,7 @@ class Audio(NullAudio):
         self.ok = False
         self.music = None
         self._sounds = {}
+        self._pcm, self._pcm_on, self._pcm_done, self._pcm_t0, self._pcm_seen = [], [], 0, 0.0, 0.0         # the video audio: pending chunks, Sound lengths on the channel, frames played, start time, last look
         try:
             import pygame
             self.pg = pygame
@@ -297,20 +303,54 @@ class Audio(NullAudio):
         The speech bus sets the volume (INFERRED, cutscenes.md)."""
         if not self.ok:
             return
-        q = self.__dict__.setdefault("_pcm", [])
         if samples is not None and len(samples):
-            q.append(samples)
+            self._pcm.append(samples)
+        self._pcm_advance()
         ch = self.pg.mixer.Channel(VOICES - 1)
-        while q and ch.get_queue() is None:
-            snd_ = self.pg.mixer.Sound(buffer=q.pop(0).astype("<i2").tobytes())
-            if ch.get_busy():
+        while self._pcm and len(self._pcm_on) < 2:          # one Sound plays, one waits
+            if self._pcm_on and self._pcm_done + self._pcm_on[0] - self.pcm_pos() > PCM_AHEAD:
+                break                                       # the pending chunks (one frame each) go into one Sound as late as that, so a slow frame does not starve the channel
+            part = np.concatenate(self._pcm)
+            self._pcm = []
+            snd_ = self.pg.mixer.Sound(buffer=part.astype("<i2").tobytes())
+            if self._pcm_on:
                 ch.queue(snd_)
             else:
                 ch.set_volume(0.0 if self.settings.mute else mix.gain(self.settings.bus_mb("speech")))
                 ch.play(snd_)
+                self._pcm_t0 = time.monotonic()
+            self._pcm_on.append(len(part))
+
+    def _pcm_advance(self):
+        """Move the Sounds that ended from `_pcm_on` (lengths on the channel: playing, waiting) to `_pcm_done`.  Between two Sounds the channel is not busy for a moment (the
+        callback that starts the waiting one needs the GIL), so the last one has ended only when its time is about over too."""
+        ch = self.pg.mixer.Channel(VOICES - 1)
+        now = time.monotonic()
+        while self._pcm_on:
+            busy = ch.get_busy()
+            if len(self._pcm_on) == 2:
+                ended = not busy or ch.get_queue() is None
+            else:
+                ended = not busy and now - self._pcm_t0 >= self._pcm_on[0] / FREQUENCY - 0.1
+            if not ended:
+                break
+            n = self._pcm_on.pop(0)
+            self._pcm_done += n
+            self._pcm_t0 = min(now, max(self._pcm_seen, self._pcm_t0 + n / FREQUENCY))          # the waiting one began after the last look; the device may run faster than the clock
+        self._pcm_seen = now
+
+    def pcm_pos(self):
+        """Sample frames of the video audio played since `pcm_stop` (never more than were queued); None without a device.  The mixer has no position query: the time since
+        the current Sound began stands in for it."""
+        if not self.ok:
+            return None
+        self._pcm_advance()
+        if not self._pcm_on:
+            return self._pcm_done
+        return self._pcm_done + max(0, min(self._pcm_on[0], int((time.monotonic() - self._pcm_t0) * FREQUENCY)))
 
     def pcm_stop(self):
-        self.__dict__["_pcm"] = []
+        self._pcm, self._pcm_on, self._pcm_done, self._pcm_t0, self._pcm_seen = [], [], 0, 0.0, 0.0
         if self.ok:
             self.pg.mixer.Channel(VOICES - 1).stop()
 

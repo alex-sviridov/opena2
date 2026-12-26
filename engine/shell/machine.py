@@ -54,7 +54,9 @@ class Services:
     apply_settings: Callable = _nothing     # (Settings): the values take effect now (the sound sliders are live)
     save_settings: Callable = _nothing      # (Settings): persist (and apply)
     pcm: Callable = _nothing                # (samples int16 (n, 2) | None, rate): queue video audio; None only keeps the queue fed (a cutscene screen, every update)
-    pcm_stop: Callable = _nothing           # (): cut the video audio
+    pcm_stop: Callable = _nothing           # (): cut the video audio; `pcm_pos` is 0 again
+    pcm_pos: Callable = _nothing            # () -> sample frames of the video audio played since `pcm_stop` (the clock of a video); None = no device
+    focused: Callable = lambda: True        # (): the window has the keyboard focus (a video stands still without it)
     video: bool = False                     # True: the backend can show a video (`Video` scene op + `pcm`); False = the old placeholders (`video skipped: ...` logged, tests)
     autosave: Callable = _nothing           # (slot number): the original's game%d.sav autosave (9999 mission start, 9998 leaving a town): an observer hook, `Shell.autosave` writes the file
     events: list = field(default_factory=list)
