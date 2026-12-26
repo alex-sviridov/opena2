@@ -70,7 +70,7 @@ with sight 0 get none; the engine draws structure dots too, `minimap.draw_struct
 
 * No fog option in the GOG exe (no "fog" string among the options). `#show map` / `#hide map` (cheat level `> 0x32`, message `0xaa` value 1/0):
   1 sets global `0x62280c` and ORs `0xc000` into all tiles (refresh skipped while set); 0 clears the flag only (tiles keep `0x8000`: everything explored).
-  Value 2 only calls `FUN_0041e3f0(0x430, 0)`, a `PostMessage` of window message `0x430` to the client's window (`this+0x1c`): no fog effect (CONFIRMED).
+  Value 2 only calls `FUN_0041e3f0(0x430, 0)`, a `PostMessage` of window message `0x430` to the client's window (`this+0x1c`): no fog effect (CONFIRMED); it is the `#victory` command.
   CONFIRMED. Engine: `vision.reveal_all(world)`, `vision.hide_all(world)`, reachable through the chat line (`GameUi.send_chat`, [ui-layout 11.5](ui-layout.md)) once `GameUi.cheat_level > 0x32`; the cheat byte `+0xa78` of `FUN_0053dd90` is set to `0x6a` by the typed cipher code ([ui-layout 11.5](ui-layout.md); the engine's `GameUi.send_chat` implements it), so the default is off until the code is typed.
 * Saves: `game%d.sav` section `Fog` (`FirstState`, `Data` = run lengths of bit `0x8000` over all tiles), written `0x48e537`-`0x48e629`, read
   `0x48d699`-`0x48d795` only with `InBattle`; bit `0x4000` is recomputed at the next refresh. Engine: `World.fog` in the mission save ([saves 7.1](../formats/saves.md)).

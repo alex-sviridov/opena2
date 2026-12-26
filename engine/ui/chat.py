@@ -1,6 +1,6 @@
 """The chat input line (class `FUN_0043b219`, id `0x4b0`, edit field `FUN_0043a1d8`; docs/engine/ui-layout.md 11.5 "Chat input line").  Pure state:
 Enter opens it, the typed text is echoed by the backend at the line's rect, Enter submits, Esc cancels.  Single player: the submitted text is the
-server's chat message `0x91` (`FUN_004f515d`): a text starting with `#` is a command (`#show map` / `#hide map`, cheat level > 0x32), anything else
+server's chat message `0x91` (`FUN_004f515d`): a text starting with `#` is a cheat command (level > 0x32; `GameUi._command`, sim/cheats.py), anything else
 is echoed into the message list as `name: text` (10000 ms, the sender's colour).  A leading `=` or `-` picks the channel and is not shown (`split_channel`)."""
 
 LINE_H = 30                 # the rect height the strip is created with (0, 0, W-160, 30), `FUN_00483129`
@@ -9,8 +9,7 @@ CHAT_MS = 10000             # `push 0x2710` at 0x4138b4
 CHEAT_LEVEL = 0x32          # `FUN_0053dd90`: player byte `+0xa78` > 0x32
 SAY, ALLIES, PRIVATE, SHOUT = range(4)                          # the channel byte of message `0x91` (server table `0x4f84b2`)
 CHANNEL_COLOURS = {SAY: "yellow", ALLIES: ("player", 1), PRIVATE: ("player", 4), SHOUT: ("player", 0)}     # `FUN_004756c3(1)`: `0x620e10`, `0x61fac8 + 32 * row`
-CHEAT_COMMANDS = {"#show map": True, "#hide map": False}       # message `0xaa` value 1 / 0 (`FUN_004f3d68`)
-
+SHOW_MAP, HIDE_MAP = "#show map", "#hide map"                   # prefix tests like every command; message `0xaa` value 1 / 0 (`FUN_004f3d68`)
 
 
 def split_channel(text, players):

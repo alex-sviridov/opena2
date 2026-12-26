@@ -429,6 +429,41 @@ class ItemTable:
                     return ItemCode(kind, d.cls, d.index, quality, material), self.parse_effects(mods.rstrip("}"))
         return None
 
+    def _cut_name(self, table, text, default):
+        """(index, rest) of the quality / material word in `text` as `FUN_004fa437` / `FUN_004fa583` cut it: the last record whose name occurs anywhere
+        (case-sensitive substring).  The rest is the text before the word plus the text from character `len(name) + 1` on, counted from the START of the
+        text: right when the word comes first, garbled when it does not (exe quirk, kept)."""
+        for i in range(len(table) - 1, -1, -1):
+            name = table[i][0]
+            at = text.find(name)
+            if at >= 0:
+                return i, text[:at] + text[len(name) + 1:]
+        return default, text
+
+    def find_item(self, text):
+        """`(ItemCode, effects)` of an item typed by name (the `#create` cheat, `FUN_004fba5f`), or None.  Unlike `parse_equipment` every compare is
+        case-sensitive and the order is armour, weapons, shields (text cut at ` Shield`), then the special items (the name without the quality and
+        material words, no `Soft ` / `Wooden ` prefix); each list is searched from its end.  A combination the class masks refuse is None too
+        (`FUN_0052393e`; a special item's mask word is its data.bin byte `+0x1c`, 1 in every record: always allowed)."""
+        body, _, mods = text.partition("{")
+        body, mods = body.rstrip(), mods.partition("}")[0]
+        quality, body = self._cut_name(self.qualities, body, DEFAULT_QUALITY)
+        material, body = self._cut_name(self.materials, body, DEFAULT_MATERIAL)
+        mname = self.materials[material][0]
+        prefix = "Soft " if "Leather" in mname else "Wooden " if "Wood" in mname else ""
+        prefixed = prefix + body.lstrip() if prefix else body
+        shield = body.find(" Shield")
+        shield = body[:shield] if shield > 0 else body
+        for kind, name in ((ARMOUR, prefixed), (WEAPON, body), (SHIELD, prefix + shield.lstrip() if prefix else shield), (SPECIAL, body)):
+            for d in reversed(self.of_kind(kind)):
+                if d.name == name:
+                    if kind == SPECIAL:
+                        quality = material = 0
+                    elif not d.allows(quality, material):
+                        return None
+                    return ItemCode(kind, d.cls, d.index, quality, material), self.parse_effects(mods)
+        return None
+
     def to_dict(self):
         return {"items": [d.to_dict() for d in self.defs],
                 "qualities": [[n, list(f)] for n, f in self.qualities],

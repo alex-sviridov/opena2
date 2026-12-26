@@ -259,3 +259,11 @@ class UseStructure(Command):
 
     def __post_init__(self):
         object.__setattr__(self, "unit_ids", tuple(self.unit_ids))
+
+
+@dataclass(frozen=True)
+class Cheat(Command):
+    """A `#` command line that changes the world (client message `0x91`, server `FUN_004f3d68`; sim/cheats.py).  The sender's cheat level was tested before
+    (`GameUi.send_chat`)."""
+    player_id: int
+    text: str

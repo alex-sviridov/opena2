@@ -7,13 +7,13 @@ comments; routine addresses there).  Layer 4: reads and writes `engine.world` on
 
 from engine.world import OrderGroup
 
-from .commands import (AttackUnit, CastScroll, CastSpell, Defend, DropGold, Guard, MoveItem, MoveUnits, PickAll, PickUp, Retreat, SetAutoCast, SetAutoSpell, SetFormation, SetRetreatMode, StandStill, Stop,
+from .commands import (AttackUnit, CastScroll, CastSpell, Cheat, Defend, DropGold, Guard, MoveItem, MoveUnits, PickAll, PickUp, Retreat, SetAutoCast, SetAutoSpell, SetFormation, SetRetreatMode, StandStill, Stop,
                        Swarm, UseStructure)
 from .combat import can_order_attack, find_target, refresh_attack, set_attack
 from .movement import (ATTACK_ORDER, CENTRE, RETREAT_ORDER, MoveTo, _in_map, _set_action, IDLE, cancel, fail_stop, live_cells, path_grid,
                        set_guard, set_move, set_retreat, set_stand, set_still, stop_unit, unit_size, unit_speed)
 from .pathfinding import chebyshev
-from . import ai, follow, gear, spells, structures
+from . import ai, cheats, follow, gear, spells, structures
 
 MAX_IDS = 253                       # FUN_0050bbb8 stops appending at 253 (R 2)
 FORMATION_LIMIT = 2                 # server+0xa724: Chebyshev distance an Auto group may be spread over (R 3.2)
@@ -379,6 +379,8 @@ def orders_system(world, commands):
             g = intake(world, cmd.player_id, cmd.unit_ids)
             if g is not None and g.members:
                 gear.drop_gold(world, world.players[cmd.player_id], world.units[g.members[0]], cmd.amount, cmd.cell)
+        elif isinstance(cmd, Cheat):                    # message 0x91 with a '#' line (sim/cheats.py)
+            cheats.run(world, cmd.player_id, cmd.text)
         elif isinstance(cmd, SetFormation):
             if cmd.player_id in world.players and cmd.mode in (0, 1, 2):
                 world.players[cmd.player_id].formation = cmd.mode

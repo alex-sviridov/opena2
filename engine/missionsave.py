@@ -465,6 +465,7 @@ def unit_object(world, u, out, table, owner_ptr, off_map=False):
         more = st.block_bonus.copy()
         if not u.human:                         # a monster's protection effects stay in the bonus block, never merged (effects.md 5)
             more.prot = [a + b for a, b in zip(more.prot, u.fx.prot)]
+            more.res = [(a + b) & 0xFF for a, b in zip(more.res, u.fx.res)]
         bd4[B.BLK_D4_ARMOUR:] = _armour_bytes(more)
     attrs = (0, 0, 0, 0)
     if u.human and u.stats is not None:
@@ -966,6 +967,23 @@ def carrier_from_object(world, obj, ptr_unit):
     return c
 
 
+def _keep_god(world, su, u):
+    """What the stored bonus protections / resistances (`+0x102..+0x113`) hold beyond the equipment and the timed effects comes back into `u.fx`: the exe
+    loads the words as they are, so the `#modify ... +god` cheat, their only other writer, survives a save."""
+    from engine.sim.combat import bonus_armour
+    if u.stats is None:
+        return
+    blk = su.blk_d4[B.BLK_D4_ARMOUR:]
+    had, have = u.combat, bonus_armour(world, u)
+    prot = [B.BLK_BE.get(blk, "prot%d" % k) - v for k, v in enumerate(have.prot)]
+    res = [(B.BLK_BE.get(blk, "res%d" % k) - v) & 0xFF for k, v in enumerate(have.res)]
+    if any(prot) or any(res):
+        u.fx.prot = [a + b for a, b in zip(u.fx.prot, prot)]
+        u.fx.res = [a + b for a, b in zip(u.fx.res, res)]
+        had = None
+    u.combat = had
+
+
 def world_from_stream(world, stream, st, m, assets, seed=None):
     """Fill a `World.from_map(populate=False)` from the stream alone.  Rebuilt the way the exe's loader does (saves.md 6.2): units registered in the cell slots
     (`FUN_0052b22a` -> `FUN_0055020a`), the script recompiled against them, the fog's seen bits recomputed; the RNG is reseeded from the counters (the stream
@@ -1047,6 +1065,7 @@ def world_from_stream(world, stream, st, m, assets, seed=None):
                 FX._switch(world, u, e, 1) if e.kind else None
         if u.gear_speed is not None:                        # the word `+0x8c` includes the bonus word `+0xd8` with Haste / Slow; `fx.speed` holds that part here
             u.gear_speed -= u.fx.speed
+        _keep_god(world, su, u)
     for k, o in enumerate(stream.mission.sacks):
         pos = o.base.pos
         codes, mods = [], []

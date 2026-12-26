@@ -10,7 +10,7 @@ from test_engine_death import world
 
 def make(size=(800, 600)):
     w = world()
-    main = MainText([""] * 0xDD + ["Player", "has decided to become super-lame and cheat!", "", "", "Player", "has succesfully entered a cheat code!"])
+    main = MainText([""] * 0xDD + ["Player", "has decided to become super-lame and cheat!", "Player", "failed", "Player", "has succesfully entered a cheat code!"])
     return GameUi(Layout.for_size(*size), w, 1, main, MainText(), MainText()), w
 
 
@@ -155,3 +155,44 @@ def test_cipher_code_switches_the_cheats_on():
     (text, ms, _), = ui.messages.queue
     assert text == "Player %s has decided to become super-lame and cheat!" % w.players[1].name and ms == 5000
     assert ui.take_sounds() == [(15, 0x64)]
+
+
+def cheating():
+    ui, w = make()
+    ui.cheat_level = 0x33
+    return ui, w
+
+
+def test_map_commands_are_prefix_tests():
+    ui, w = cheating()
+    w.fog = np.zeros((4, 4), np.uint16) if getattr(w, "fog", None) is None else w.fog
+    assert send(ui, "#Show map") == []
+    assert len(send(ui, "#show mapXYZ")) == 1 and (w.fog & vision.v.IN_SIGHT).all()
+
+
+def test_other_cheats_become_commands_and_their_answers_lines():
+    from engine.sim import Cheat
+    from engine.world import CheatReply
+    ui, w = cheating()
+    assert send(ui, "#create 5 Gold") == [] and ui.take_commands() == [Cheat(1, "#create 5 Gold")]
+    w.events[:] = [CheatReply(0, 7, "Ann"), CheatReply(0, 6, "Ann")]
+    ui.take_sounds()
+    ui.poll(0)
+    assert [m[0] for m in ui.messages.queue] == ["Player Ann has succesfully entered a cheat code!", "Player Ann failed"]
+    assert w.events == [] and ui.take_sounds() == [(15, 0x64)] * 2
+    ui.cheat_level = 0
+    assert send(ui, "#create 5 Gold") == [] and ui.take_commands() == []
+
+
+def test_victory_opens_the_complete_dialog():
+    ui, w = cheating()
+    assert send(ui, "#victory") == [] and ui.frozen and ui.modals.top.kind == "complete" and ui.take_commands() == []
+    assert not w.mission_complete
+
+
+def test_event_runs_a_script_message(monkeypatch):
+    ui, _ = cheating()
+    got = []
+    monkeypatch.setattr(ui, "_script_message", lambda n, now: got.append(n) or 0)
+    send(ui, "#event 12abc")
+    assert got == [12]

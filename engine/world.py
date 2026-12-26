@@ -151,12 +151,15 @@ class EffectStats:
     prot: list = field(default_factory=lambda: [0] * 6)
     hp_regen: int = 0               # humans' bonus words +0xde / +0xe2 (percent, effect kinds 8 / 11: the regeneration potions)
     mana_regen: int = 0
+    res: list = field(default_factory=lambda: [0] * 6)      # bonus bytes +0x10e..+0x113 (weapon resistances): only the `#modify ... +god` cheat writes them
 
     def any(self):
-        return bool(self.speed or self.absorb or self.defence or self.scan or self.scan_direct or any(self.prot) or self.hp_regen or self.mana_regen)
+        return bool(self.speed or self.absorb or self.defence or self.scan or self.scan_direct or any(self.prot) or self.hp_regen or self.mana_regen or any(self.res))
 
     def dump(self):
-        return [self.speed, self.absorb, self.defence, self.scan, self.scan_direct, list(self.prot)] + ([self.hp_regen, self.mana_regen] if self.hp_regen or self.mana_regen else [])
+        god = any(self.res)                             # optional tails: old goldens keep their layout
+        return ([self.speed, self.absorb, self.defence, self.scan, self.scan_direct, list(self.prot)]
+                + ([self.hp_regen, self.mana_regen] if self.hp_regen or self.mana_regen or god else []) + ([list(self.res)] if god else []))
 
 
 @dataclass
@@ -438,6 +441,15 @@ class NoWay:
     text "No way").  Lives in `World.events`, never in the dump or the hash."""
     player_id: int
     tick: int
+
+
+@dataclass(frozen=True)
+class CheatReply:
+    """Event: a cheat command answered (`FUN_005052d2(sub, player)` -> message `0x92`): `sub` 7 = the command worked, 6 = a `#create` failed, `name` the
+    player named in the line.  Lives in `World.events`, never in the dump or the hash; the UI shows it (`GameUi.poll`)."""
+    tick: int
+    sub: int
+    name: str
 
 
 @dataclass

@@ -345,6 +345,7 @@ def human_stats(t, items=None, skills=None, fx=None, gear=None, load=0):
         bonus.block.defence = s16(bonus.block.defence + fx.defence)
         bonus.block.absorb = max(0, s16(bonus.block.absorb + fx.absorb))
         bonus.block.prot = [max(0, s16(a + b)) for a, b in zip(bonus.block.prot, fx.prot)]
+        bonus.block.res = [u8(a + b) for a, b in zip(bonus.block.res, fx.res)]
     body = min(min(raw["body"], caps[0]) + bonus.attr["body"], 100)
     reaction = min(min(raw["reaction"], caps[1]) + bonus.attr["reaction"], 100)
     mind = min(min(raw["mind"], caps[2]) + bonus.attr["mind"], 100)

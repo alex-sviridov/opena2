@@ -5,12 +5,14 @@ It reads the world and produces only commands (through `OrderInput`) or UI actio
 asks `frozen` before stepping (a modal window stops the server step, the message drain and the edge scroll, 11.4) and routes keys and
 mouse buttons here first.  No pygame: keys arrive as names ('escape', 'pause', 'tab', 'return', a lower-case letter)."""
 
+from allods2.formats.itemdefs import int_prefix
 from engine.sim import campaign as campaign_mod, spells as spells_mod
-from engine.sim.commands import DropGold
+from engine.sim.commands import Cheat, DropGold
+from engine.world import CheatReply
 
 from . import bar, documents, info, messages as messages_mod, modal, story
 from .book import SpellBookWindow
-from .chat import CHANNEL_COLOURS, CHAT_MS, CHEAT_COMMANDS, CHEAT_LEVEL, PRIVATE, ChatLine, split_channel
+from .chat import CHANNEL_COLOURS, CHAT_MS, CHEAT_LEVEL, HIDE_MAP, PRIVATE, SHOW_MAP, ChatLine, split_channel
 from .pack import PackWindow
 from .messages import PickupWatch
 from .knowledge import Knowledge
@@ -25,7 +27,8 @@ UI_PRIORITY, MESSAGE_PRIORITY = 0xDC, 0x64
 TIPS_RECT = (0xA, 0x14, 0x172, 0xBC)         # (l, t, r, b) in the view, `0x487fda`-`0x487fe6`
 CHAPTER_VAR, CHAPTER_END = 0x300, 0x78       # the scenario chapter variable and the value from which a won mission skips the complete window (`FUN_00493da0`)
 CHEAT_CODE_PREFIX, CHEAT_ON_LEVEL, CHEAT_ON_TEXT = "##Cowar", 0x6A, 0xDD     # the activation code (ctor `0x5674dc`, check `FUN_00567618`), `FUN_0053ddb0(0x6a)`, sub 5 lines 0xdd / 0xde
-CHEAT_TEXT, CHEAT_MS = 0xE1, 5000      # "Player" / "has succesfully entered a cheat code!" (main.txt lines 0xe1, 0xe2), `push 0x1388` at 0x40ea03
+CHEAT_FAIL_TEXT = 0xDF                 # sub 6, lines 0xdf / 0xe0: only a `#create` that failed (sim/cheats.py)
+CHEAT_TEXT, CHEAT_MS = 0xE1, 5000      # sub 7: "Player" / "has succesfully entered a cheat code!" (main.txt lines 0xe1, 0xe2), `push 0x1388` at 0x40ea03
 
 
 class GameUi:
@@ -334,30 +337,41 @@ class GameUi:
         if not text:
             return                                                                    # the server drops an empty text (`0x4f6c00`)
         if text.startswith("#"):
-            if self.cheat_level <= CHEAT_LEVEL:
-                # `FUN_004f3d68` with `FUN_0053dd90` false: the only thing a '#' line can do is the cipher code (`FUN_00567618` == 1: the first 7 characters equal);
-                # it sets the cheat byte to 0x6a and posts sub 5 (line 0xdd + name + line 0xde, 5000 ms, `message` sound); anything else is silent
-                if text.startswith(CHEAT_CODE_PREFIX):
-                    self.cheat_level = CHEAT_ON_LEVEL
-                    p = self.world.players[self.player_id]
-                    self.messages.show(" ".join((self.main_text(CHEAT_ON_TEXT).strip(), p.name, self.main_text(CHEAT_ON_TEXT + 1).strip())), now_ms, CHEAT_MS)
-                    self.sound(S_MESSAGE, MESSAGE_PRIORITY)
-                return
-            value = CHEAT_COMMANDS.get(text)
-            if value is not None and self.cheat_level > CHEAT_LEVEL and self.world.fog is not None:
-                from engine.sim import vision
-                (vision.reveal_all if value else vision.hide_all)(self.world)
-                # `0x4f4f1e` / `0x4f4f81`: `FUN_005052d2(7)` -> client `0x92` sub 7 (`0x40e99e`): main.txt[0xe1] + player name + main.txt[0xe2] in the message list
-                # (5000 ms), and the `message` sound at priority 0x64 (`0x40ea41`; the exe tests the mission bit `client+0x404 & 1`, always set here)
-                p = self.world.players[self.player_id]
-                self.messages.show(" ".join((self.main_text(CHEAT_TEXT).strip(), p.name, self.main_text(CHEAT_TEXT + 1).strip())), now_ms, CHEAT_MS)
-                self.sound(S_MESSAGE, MESSAGE_PRIORITY)
+            self._command(text, now_ms)
             return
         p = self.world.players[self.player_id]
         colour = CHANNEL_COLOURS[channel] if self.messages.alternative else ("player", p.colour)     # `0x41385d`: with `MessageColors` on in a mission the channel's slot is used
         for _ in range(2 if channel == PRIVATE and to == self.player_id else 1):
             self.messages.show("%s: %s" % (p.name, text), now_ms, CHAT_MS, colour)
             self.sound(S_MESSAGE, MESSAGE_PRIORITY)     # message `0x91` posts a text line: sfx `message`, priority 0x64
+
+    def _command(self, text, now_ms):
+        """`FUN_004f3d68`: a `#` line.  The commands are prefix tests (`CString::Find == 0`); the ones that change the world go to the simulation as a `Cheat`
+        command (sim/cheats.py), whose answer comes back as a `CheatReply` event (`poll`)."""
+        name = self.world.players[self.player_id].name
+        if self.cheat_level <= CHEAT_LEVEL:
+            # `FUN_0053dd90` false: the only thing a '#' line can do is the cipher code (`FUN_00567618` == 1: the first 7 characters equal);
+            # it sets the cheat byte to 0x6a and posts sub 5 (line 0xdd + name + line 0xde, 5000 ms, `message` sound); anything else is silent
+            if text.startswith(CHEAT_CODE_PREFIX):
+                self.cheat_level = CHEAT_ON_LEVEL
+                self._cheat_line(CHEAT_ON_TEXT, name, now_ms)
+        elif text.startswith((SHOW_MAP, HIDE_MAP)):
+            if self.world.fog is not None:
+                from engine.sim import vision
+                (vision.reveal_all if text.startswith(SHOW_MAP) else vision.hide_all)(self.world)
+                self._cheat_line(CHEAT_TEXT, name, now_ms)          # `0x4f4f1e` / `0x4f4f81`: `FUN_005052d2(7)`
+        elif text.startswith("#victory"):
+            self._open_complete()                                   # `0x4f4f8b`: window message `0x430`; no answer
+        elif text.startswith("#event "):
+            self._script_message(int_prefix(text[7:]), now_ms)      # `0x4f4fd8`: window message `0x433`; no answer
+        else:
+            self.commands.append(Cheat(self.player_id, text))
+
+    def _cheat_line(self, line, name, now_ms):
+        """Client message `0x92` sub 5 / 6 / 7 (`0x40e8f0`-`0x40ea41`): main.txt[line] + player name + main.txt[line + 1] in the message list (5000 ms) and the
+        `message` sound at priority 0x64 (the exe tests the mission bit `client+0x404 & 1`, always set here)."""
+        self.messages.show(" ".join((self.main_text(line).strip(), name, self.main_text(line + 1).strip())), now_ms, CHEAT_MS)
+        self.sound(S_MESSAGE, MESSAGE_PRIORITY)
 
     def toggle_pack(self):
         """Message `0x40e` (`FUN_0041adc2` open / `FUN_0041ae4f` close): the book window stacks above an open inventory."""
@@ -577,38 +591,53 @@ class GameUi:
         keep = []
         from engine.sim.triggers import ScriptMessage
         for ev in w.events:
-            if not isinstance(ev, ScriptMessage):
+            if isinstance(ev, ScriptMessage):
+                opened += self._script_message(ev.number, now_ms)
+            elif isinstance(ev, CheatReply):
+                self._cheat_line(CHEAT_FAIL_TEXT if ev.sub == 6 else CHEAT_TEXT, ev.name, now_ms)
+            else:
                 keep.append(ev)
-                continue
-            for act in campaign_mod.message_action(ev.number, modal=self.frozen):
-                if act[0] == "sound":
-                    self.sound(act[1], act[2])      # `0x485ff7` ...: sound `0xdc` on UI slot act[1] (campaign.message_action)
-                elif act[0] == "text":
-                    self._story(int(act[1][5:]))
-                    opened += 1
-                elif act[0] == "queue":
-                    self.queue.append(act[1])
-                elif act[0] == "line":
-                    self.messages.show(self.patch_text(act[1]), now_ms, act[2])       # patch.txt, not main.txt (CONFIRMED 0x4860b0: table 0x621878)
-                elif act[0] == "defeat":
-                    opened += self._open_failed()
         w.events[:] = keep
         dlg = campaign_mod.poll(w, self.camp) if (w.mission_complete or any(p.defeat_dialog for p in w.players.values())) else None
         if dlg is not None:
             if dlg.kind == "complete" and not self._complete_shown:
-                self._complete_shown = True
-                self._close_book_for_result()
-                if w.script is not None and w.script.scenario_vars.get(CHAPTER_VAR, 0) >= CHAPTER_END:
-                    self.quit = "victory"           # `0x486ddb`: chapter var (`FUN_00493da0`) >= 0x78 posts `0x41d` at once: no dialog, no sound (the jump skips `0x486f74`)
+                if not self._open_complete():
                     return opened
-                self.modals.push(modal.complete_dialog(self.layout, self.main_text, self.dialog_text))
-                self.sound(S_COMPLETE)              # `0x486f74`
                 opened += 1
             elif dlg.kind == "defeat":
                 opened += self._open_failed()
         for text, colour, ms in self.watch.poll(w, self.main):
             self.messages.show(text, now_ms, ms, colour)
         return opened
+
+    def _script_message(self, number, now_ms):
+        """Window message `0x433`: what script message `number` does (`campaign.message_action`).  Returns the number of dialogs opened."""
+        opened = 0
+        for act in campaign_mod.message_action(number, modal=self.frozen):
+            if act[0] == "sound":
+                self.sound(act[1], act[2])      # `0x485ff7` ...: sound `0xdc` on UI slot act[1] (campaign.message_action)
+            elif act[0] == "text":
+                self._story(int(act[1][5:]))
+                opened += 1
+            elif act[0] == "queue":
+                self.queue.append(act[1])
+            elif act[0] == "line":
+                self.messages.show(self.patch_text(act[1]), now_ms, act[2])       # patch.txt, not main.txt (CONFIRMED 0x4860b0: table 0x621878)
+            elif act[0] == "defeat":
+                opened += self._open_failed()
+        return opened
+
+    def _open_complete(self):
+        """Window message `0x430`: the mission complete dialog (also the `#victory` cheat).  Returns the number of dialogs opened."""
+        self._complete_shown = True
+        self._close_book_for_result()
+        script = self.world.script
+        if script is not None and script.scenario_vars.get(CHAPTER_VAR, 0) >= CHAPTER_END:
+            self.quit = "victory"               # `0x486ddb`: chapter var (`FUN_00493da0`) >= 0x78 posts `0x41d` at once: no dialog, no sound (the jump skips `0x486f74`)
+            return 0
+        self.modals.push(modal.complete_dialog(self.layout, self.main_text, self.dialog_text))
+        self.sound(S_COMPLETE)                  # `0x486f74`
+        return 1
 
     def _close_book_for_result(self):
         """Messages `0x42a` (mission won, `FUN_0048aea8`) / `0x42b` (lost, `FUN_0048b885`): an open spell book is closed (`FUN_0041b077`) before the result

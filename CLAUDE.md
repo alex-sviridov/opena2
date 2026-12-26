@@ -311,6 +311,7 @@ export FILE DEST [--palette P] [--index N | --sheet]`, `anim preview KEY DEST`,
   a timed potion used on the shop doll works in the next mission (`state.effects`, town-shop 11.1), the bottom bars sit on the trimmed view (`V = 32 * rows`, 576 at 800x600)
   with black fills under the open bars (`Layout.bar_fills`), and the left strips and the spell book's caps and frame are colour keyed (ui-layout 1, 2, 11.12),
   the chat line's `=` / `-` channels and their colours (`chat.split_channel`, ui-layout 11.5),
+  the `#` cheat commands (`Cheat` command -> `engine/sim/cheats.py`, `CheatReply` event; map / `#victory` / `#event` in `GameUi._command`; ui-layout 11.5),
   a click with the open spell book and a selected slot casts without a mode (`cursor._book_cursor`, ui-layout 6) and units with a matching scroll use it on any cast (`OrderInput._scroll_casts`),
   the main hero's strip ends in the money cell: drag 1000 / all, double click = the amount dialog (`pack.MONEY`, `engine/ui/golddialog.py`, ui-layout 11.13 "The money cell"),
   the client relation word as the server builds it (war = the viewer's own word, shared view = the owner's vision bit: `info.is_hostile`, `World.shares_view`) and the kill counts per unit type

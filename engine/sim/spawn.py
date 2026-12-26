@@ -10,6 +10,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from allods2.formats import entities as E
+from allods2.formats.itemdefs import int_prefix
 
 from . import movement as mv
 from .place import find_place
@@ -19,10 +20,44 @@ def template_by_name(world, name):
     """The monster template called `name` (`Squirrel.2`), None when the world has no asset tables or the name is unknown."""
     if world.assets is None:
         return None
+    return _by_name(world, "monster", name)
+
+
+def _by_name(world, kind, name):
     for t in world.assets.unit_stats():
-        if t.kind == "monster" and t.name == name:
+        if t.kind == kind and t.name == name:           # `FUN_00402a00`: strcmp, the first record wins (`0x511959`, `0x5147f3`)
             return t
     return None
+
+
+def human_by_name(world, name, hero=False):
+    """What the human constructor `FUN_005145d1(name, hero, 0)` makes of a typed name: `(template, unit type, face, bare)`, or None for an unknown
+    template.  `Man_Sword.f3` = template `Man_Sword`, female, face 3 (`0x514665`-`0x51468e`: a character and an atoi after the first dot; the template's own
+    gender wins when it has one, `0x51487a`).  A name that starts with `Hero` is a hero without the template's equipment (`bare`): 5 characters are cut, and
+    `Man_` goes in front unless the rest starts with `Man`.  A hero gets the type word `0x21` / `0x23` (mage) + 1 for a woman (`0x514bac`), any other
+    human keeps the template's type.  The picture name of a `Hero...` unit (`+0x80`, the tables `0x68f5f0` / `0x68d338`) is not copied: DECISION, `Unknown`,
+    the exe's own default."""
+    if world.assets is None:
+        return None
+    number, female = 0, 0
+    if "." in name:
+        name, _, tail = name.partition(".")
+        number, female = int_prefix(tail[1:]), int(tail[:1] == "f")
+    bare = name.startswith("Hero")
+    if bare:
+        hero, name = True, name[5:]
+        if not name.startswith("Man"):
+            name = "Man_" + name
+    t = _by_name(world, "human", name)
+    if t is None:
+        return None
+    if t.get("gender", -1) in (-1, None):
+        if female:
+            t = replace(t, fields={**t.fields, "gender": 1})
+    else:
+        female = t.gender
+    kind = (0x23 if (t.get("mana_max", -1) or 0) > 0 else 0x21) + female if hero else t.unit_type
+    return t, kind, number & 0xFF if number > 0 else None, bare
 
 
 def next_uid(world):
@@ -31,12 +66,13 @@ def next_uid(world):
     return 1 + max(ids + [0])
 
 
-def spawn_unit(world, tpl, owner, cell, behaviour=8, master=0, fields=None):
+def spawn_unit(world, tpl, owner, cell, behaviour=8, master=0, fields=None, type_id=None):
     """Create a unit of template `tpl` (a `UnitType`) at the centre of `cell` for player `owner`, with the map-unit behaviour `behaviour` (bit 8 =
-    `+0x1a0`, summoned: no loot, no XP).  `fields` replaces template columns of this unit (the raised dead copy their corpse).  The unit is added to
-    `world.units` (the update order) and gets a command group of its own, joined but with no order yet; returns the unit."""
+    `+0x1a0`, summoned: no loot, no XP).  `fields` replaces template columns of this unit (the raised dead copy their corpse).  `type_id`
+    replaces the template's unit type.  The unit is added to `world.units` (the update order) and gets a command group of its own, joined but with no order yet; returns the unit."""
     from . import orders
-    rec = E.Unit((cell[0] << 8) + 128, (cell[1] << 8) + 128, tpl.unit_type, 0, 0, behaviour, tpl.server_id, owner, 0, 0,
+    rec = E.Unit((cell[0] << 8) + 128, (cell[1] << 8) + 128, tpl.unit_type if type_id is None else type_id, 0,
+                 E.HUMAN_FLAG if tpl.kind == "human" else 0, behaviour, tpl.server_id, owner, 0, 0,
                  E.NO_HP, E.NO_HP, next_uid(world), 0, 0)
     keep = (world.report.units_on_blocked, world.report.units_sharing_cell, list(world.report.unknown_units))
     stats_tpl = tpl

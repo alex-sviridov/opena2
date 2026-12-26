@@ -179,6 +179,29 @@ def combat_stats(world, u):
     return st
 
 
+def bonus_armour(world, u):
+    """The unit's bonus armour block (`+0xfe..+0x113`): defence, absorption, protections and resistances of the equipment and the effects, apart from the
+    unit's own.  A monster's effects on the protections stay here, never merged (docs/engine/effects.md 5)."""
+    block = combat_stats(world, u).block_bonus.copy()
+    if not u.human:
+        block.prot = [a + b for a, b in zip(block.prot, u.fx.prot)]
+        block.res = [(a + b) & 0xFF for a, b in zip(block.res, u.fx.res)]
+    return block
+
+
+def set_bonus_armour(world, u, prot, res):
+    """Write the bonus words `+0x102..` (protections) and bytes `+0x10e..` (resistances): `u.fx` takes the part the equipment does not give."""
+    from . import gear
+    for _ in range(2):                                  # a word below zero reads as 0 the first time (the merge clamps it)
+        have = bonus_armour(world, u)
+        if list(have.prot) == list(prot) and list(have.res) == list(res):
+            break
+        u.fx.prot = [a + want - b for a, want, b in zip(u.fx.prot, prot, have.prot)]
+        u.fx.res = [a + want - b for a, want, b in zip(u.fx.res, res, have.res)]
+        u.combat = None
+    gear.recompute(world, u)
+
+
 def attack_range(world, u):
     """`FUN_0056ac5b(u)`: the range every order issuer writes to `brain+0x14`: the range byte of the selected spell (`brain+0x78`, Ctrl+A;
     docs/engine/ai.md 12.8) when the book has it and `mana >= cost` (signed words), else the unit's attack range `+0x12c`."""
