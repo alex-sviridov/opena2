@@ -10,14 +10,28 @@ from dataclasses import dataclass, field
 
 from . import story as story_mod
 from .layout import Rect
-from .widgets import FONT1_PITCH, button_rect, centred, complete_window, failed_window, text_window, widget_rect
+from .widgets import FONT1_PITCH, FONT1_H, button_rect, centred, complete_window, failed_window, snap_dialog, text_window, text_window_buttons, widget_rect
 
 # dialogs.txt ids (single-player entries of the menu) and main.txt ids
 D_SAVE, D_LOAD, D_OPTIONS, D_SOUND, D_OBJECTIVES, D_ENDQUEST, D_RETURN = 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28
 D_VICTORY, D_EXIT_MENU, D_EXIT_WINDOWS, D_CONTINUE = 0x2B, 0x2C, 0x2D, 0x9A
+D_QUEST = 0x44                  # the caption of the Quest Objectives window (`FUN_00444325`)
 M_OK, M_PAUSED, M_COMPLETE, M_FAILED = 0x4D, 0x77, 0x8C, 0x8D
 
+OBJECTIVE_PITCH = FONT1_H + 4    # height per text line of a sub-objective (`0x444781`)
+
 CLOSE, RETURN, NOOP = ("close",), ("return",), ("noop",)
+
+
+@dataclass(frozen=True)
+class Item:
+    """One sub-objective of the Quest Objectives window (`FUN_00444393`): its text, wrapped, and the state sprite before it."""
+    rect: Rect
+    lines: tuple
+    joined: tuple
+    table: str
+    icon: tuple                     # (x, y) of the sprite
+    frame: int                      # frame of `subobj.256`
 
 
 @dataclass(frozen=True)
@@ -31,7 +45,7 @@ class DButton:
 
 @dataclass
 class Dialog:
-    kind: str                       # "menu" | "endquest" | "pause" | "story" | "complete" | "failed"
+    kind: str                       # "menu" | "endquest" | "objectives" | "pause" | "story" | "complete" | "failed"
     frame: Rect
     buttons: tuple
     text: str = ""
@@ -49,6 +63,7 @@ class Dialog:
     picture: Rect = None            # the story window's speaker picture widget (None = the layout without `npc`)
     picture_unit: int = None        # engine id of the unit whose portrait it shows (None = blank)
     joined: tuple = ()              # per line of `lines`: not the last line of its paragraph (drawn justified, `engine/ui/justify.py`); empty = none
+    items: tuple = ()               # the `Item`s of the Quest Objectives window
     picture_npc: int = None         # the speaker id when no living unit has it: the dummy unit of `FUN_0041d8bb` (ui-layout 11.5), None otherwise
 
     def button_at(self, pos):
@@ -100,11 +115,11 @@ def _buttons(frame, entries):
 
 def menu_dialog(layout, dialogs, files=False):
     """The in-game menu (message `0x416`): Save, Load, Options, Sound, Objectives, End Quest, Return.  Game Options (`0x41b`) and Sound Options (`0x422`) open the
-    shell's options windows (docs/engine/shell.md 5); Quest Objectives (window not built) and Save / Load without `files` (the session has no slot folder: L10e-B) are disabled (DECISION: the exe enables them)."""
+    shell's options windows (docs/engine/shell.md 5), Quest Objectives (`0x420`) its text window; Save / Load without `files` (the session has no slot folder: L10e-B) are disabled (DECISION: the exe enables them)."""
     frame = widget_rect(layout, "menu.frame")
     save_on, load_on = files if isinstance(files, tuple) else (bool(files), bool(files))        # (Save, Load): Load needs any `game*.sav` (`FUN_0043ff4a`)
     entries = [(dialogs(D_SAVE), save_on, ("open", "save") if save_on else NOOP), (dialogs(D_LOAD), load_on, ("open", "load") if load_on else NOOP), (dialogs(D_OPTIONS), True, ("open", "gameoptions")),
-               (dialogs(D_SOUND), True, ("open", "soundoptions")), (dialogs(D_OBJECTIVES), False, NOOP),
+               (dialogs(D_SOUND), True, ("open", "soundoptions")), (dialogs(D_OBJECTIVES), True, ("open", "objectives")),
                (dialogs(D_ENDQUEST), True, ("open", "endquest")), (dialogs(D_RETURN), True, RETURN)]
     return Dialog("menu", frame, _buttons(frame, entries), escape=RETURN)
 
@@ -154,6 +169,29 @@ def pause_dialog(layout, main, wrap=plain_wrap):
     d = Dialog("pause", frame, (DButton(ok, main(M_OK), True, CLOSE, "o"),), text, tr, tuple(wrap(text, tr.w)), align="left", escape=CLOSE, enter=CLOSE)
     d.lines, d.joined = wrap_paragraphs(text, tr.w, wrap)
     return d
+
+
+
+def objectives_dialog(layout, main, dialogs, mission_text, state, wrap=plain_wrap):
+    """The Quest Objectives window (message `0x420`, `FUN_00444325` + the build slot `FUN_00444393`, CONFIRMED): the text window with the caption `dialogs 0x44` and the mission's
+    `#briefing` text, under it every known sub-objective (`story.objectives`, `state(n)` = Scenario.dll variable `0x2f0 + n`) with its state sprite, one centred Ok button."""
+    text = story_mod.briefing(mission_text)
+    tw = text_window((0x26C - 0x14, 0x1F4), lambda w: len(wrap_paragraphs(text, w, wrap)[0]), True, 0)
+    w, y, h, rows = tw.w, tw.text[1] + tw.text[3] + 0x10, tw.h, []
+    for body, table, sprite in story_mod.objectives(mission_text, state):
+        lines, joined = wrap_paragraphs(body, w - 0x80, wrap)
+        rows.append((y, lines, joined, table, sprite))
+        step = OBJECTIVE_PITCH * len(lines) + 10                   # `0x44482b` / `0x444856`: the same step moves the next row and the window's bottom
+        y += step
+        h += step
+    w, h = snap_dialog(w, h + 0x28)
+    x0, y0 = centred(layout, w, h)
+    frame = Rect(x0, y0, w, h)
+    items = tuple(Item(_rect(frame, (0x50, y, w - 0x80, OBJECTIVE_PITCH * len(lines))), lines, joined, table, (x0 + 0x30, y0 + y - 3), sprite) for y, lines, joined, table, sprite in rows)
+    ok, tr = _rect(frame, text_window_buttons(w, h, 1)[0]), _rect(frame, tw.text)
+    lines, joined = wrap_paragraphs(text, tr.w, wrap)
+    return Dialog("objectives", frame, (DButton(ok, main(M_OK), True, CLOSE, "o"),), text, tr, lines, dialogs(D_QUEST), _rect(frame, tw.caption), "left",
+                  escape=CLOSE, enter=CLOSE, joined=joined, items=items)
 
 
 NEXT = ("story_next",)

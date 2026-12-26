@@ -246,7 +246,7 @@ The radio look is CONFIRMED (above). Game Options OK also takes effect in the ru
 | `formation` 0..2 (1), `retreat` 0..2 (0), `autocasting` (`0x19`) | the three radio groups (Formation Off / Auto / On, Retreat Never / Low / Medium, AutoCast mode Minimum / Average / Maximum = `0` / `0x10` / `0x30`, CONFIRMED) and the three AutoCast checks (bits 1 / 2 / 4) | `window.run` sends `SetFormation` / `SetRetreatMode` / `SetAutoCast` (messages `0x46` sub 2 / 1 / 3) at the start for the values that differ from the game's and after Game Options OK; Ctrl+W / Ctrl+U now send theirs too |
 | `tips` (on), `message_colours` (off) | Tips, "Join" (MessageColors) | the shell's tips windows (`tipswin.py`); the alternative colour tables of the message list (`MessageLine.alternative`) |
 
-Game Options **apply on OK** (the draft is a copy; Cancel, ESC and leaving discard it), OK saves the file. Not built: the track list and Acknowledgments check, the in-game menu's Quest Objectives entry (disabled, [ui-layout 11.9](ui-layout.md)). A game started from the shell reads the file at its start; a change
+Game Options **apply on OK** (the draft is a copy; Cancel, ESC and leaving discard it), OK saves the file. Not built: the track list and Acknowledgments check. A game started from the shell reads the file at its start; a change
 made later affects the next game.
 
 ## 6. Videos (CONFIRMED: headers read from `video.res`; `movies.res` holds only shop / inn bitmap animations)

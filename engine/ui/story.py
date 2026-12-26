@@ -52,7 +52,7 @@ def failure_texts(text, main):
     out, n = [], 2
     while True:
         sec = section(text, "failure%d" % n) if text else ""
-        sec = sec.replace("\r\n", "\n").strip("\n ")
+        sec = _trim(sec)
         if not sec:
             if n >= 5:
                 return out
@@ -65,6 +65,34 @@ def failure_text(text, main, cause):
     """The failed window's body (`0x486fd5`: `0x6227b0[cause - 2]`); '' outside the list (the exe reads past the list, J1 shows nothing)."""
     lst = failure_texts(text, main)
     return lst[cause - 2] if 0 <= cause - 2 < len(lst) else ""
+
+
+OBJECTIVE_LOOKS = ((2, "highlight", 1), (4, "red", 2), (1, "normal", 0))       # (state bit, colour table, frame of `subobj.256`), tested in this order (`0x4444b0`-`0x444665`)
+
+
+def _trim(sec):
+    return sec.replace("\r\n", "\n").strip("\n ")
+
+
+def briefing(text):
+    """The `#briefing` text of the mission (string `0x622680`, `FUN_004ddabe`), trimmed like the failure reasons."""
+    return _trim(section(text, "briefing")) if text else ""
+
+
+def objectives(text, state):
+    """The rows of the Quest Objectives window (`FUN_00444393`): (text, colour table, sprite frame) of every `#subobjective<n>` (n = 0, 1, ... up to the first missing or empty one,
+    `0x48d9c7`) whose Scenario.dll variable `state(n)` is not 0: given (1), done (bit 2) or failed (bit 4).  A state without these bits shows the plain text (frame None)."""
+    out, n = [], 0
+    while text:
+        sec = section(text, "subobjective%d" % n)
+        if not sec:
+            break
+        st = state(n)
+        if st:
+            _, table, frame = next((look for look in OBJECTIVE_LOOKS if st & look[0]), (0, "normal", None))
+            out.append((_trim(sec), table, frame))
+        n += 1
+    return out
 
 
 def has_speaker_layout(sec):

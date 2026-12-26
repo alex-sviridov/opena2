@@ -219,6 +219,11 @@ class GameUi:
         elif kind == "open":
             if action[1] == "endquest":
                 self.modals.push(modal.endquest_dialog(self.layout, self.dialog_text, self.world.mission_complete))
+            elif action[1] == "objectives":
+                self.modals.clear()                         # the message arrives with bit 8 clear, as the options windows' (`0x486164` needs `+0x404 == 1`)
+                state = self.world.script.scenario_vars if self.world.script is not None else {}
+                self.modals.push(modal.objectives_dialog(self.layout, self.main_text, self.dialog_text, self.mission_text,
+                                                         lambda n: state.get(campaign_mod.SUBOBJECTIVE_BASE + n, 0), self.wrap))
             elif action[1] in ("save", "load"):
                 self.file_request = action[1]               # the menu closes; the backend runs the window over the frozen frame
                 self.modals.clear()

@@ -379,20 +379,41 @@ class Panels:
         if d.picture is not None:
             self.draw_story_picture(window, d, ui, info_picture)
         tr = d.text_rect
-        if d.lines:
-            first = justify.first_lines(d.joined)
+        if d.lines and d.align != "center" and d.joined:
+            self.draw_justified(window, d.lines, d.joined, tr, d.table, d.pitch)
+        elif d.lines:
+            x, flags = (tr.x + tr.w // 2, 2) if d.align == "center" else (tr.x, 0)
             for i, line in enumerate(d.lines):
-                x, flags = (tr.x + tr.w // 2, 2) if d.align == "center" else (tr.x, 0)
-                if d.align != "center" and i < len(d.joined):          # the text widget: first-line indent, joined lines spread over the width (`FUN_0045e01d`)
-                    for word, wx in justify.line_words(line, tr.x, tr.w, lambda t: measure(t, 1), first[i], d.joined[i], justify.font_indent(game_font(1))):
-                        draw_text_exact(window, word, wx, tr.y + i * d.pitch, d.table, flags, 1, off=1)
-                    continue
                 draw_text_exact(window, line, x, tr.y + i * d.pitch, d.table, flags, 1, off=1)
         elif d.text:
             draw_text(window, d.text, tr.x, tr.y, d.table, "left", font=1, width=tr.w, wrap=True)
+        for it in d.items:                                       # the Quest Objectives window (`FUN_00444393`)
+            self.draw_justified(window, it.lines, it.joined, it.rect, it.table, d.pitch)
+            surf = self.objective_sprite(it.frame)
+            if surf is not None:
+                window.blit(surf, it.icon)
         for i, b in enumerate(d.buttons):
             over = mouse is not None and b.rect.contains(*mouse)
             self.draw_button(window, b, over, bool(pressed and pressed[0] is d and pressed[1] == i and over))
+
+    def draw_justified(self, window, lines, joined, r, table, pitch):
+        """The text widget's drawing (`FUN_0045e01d`): first-line indent, the joined lines of a paragraph spread over the width."""
+        first = justify.first_lines(joined)
+        for i, line in enumerate(lines):
+            for word, wx in justify.line_words(line, r.x, r.w, lambda t: measure(t, 1), first[i], joined[i], justify.font_indent(game_font(1))):
+                draw_text_exact(window, word, wx, r.y + i * pitch, table, 0, 1, off=1)
+
+    def objective_sprite(self, frame):
+        """Frame `frame` of `subobj.256` (the state mark of a sub-objective), None without a state or a file."""
+        if frame is None:
+            return None
+        key = ("subobj", frame)
+        if key not in self._keyed:
+            try:
+                self._keyed[key] = surface_from_rgba(np.array(SpriteFile.load("graphics/interface/subobj.256", self.fs).to_rgba(frame)))
+            except (KeyError, OSError, ValueError, IndexError):
+                self._keyed[key] = None
+        return self._keyed[key]
 
     def draw_gold(self, window, d, mouse, pressed):
         """The amount dialog of the money cell (`FUN_00440da0`): the frame, the edit field drawn as in the Save window, two centred lines and the buttons."""

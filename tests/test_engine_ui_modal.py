@@ -1,5 +1,7 @@
 """Modal windows and GameUi (docs/engine/ui-layout.md 11.4, 11.5): menu, End Quest, pause, story, result dialogs, freeze, messages.  Synthetic."""
 
+from types import SimpleNamespace
+
 from engine.sim import campaign
 from engine.sim.triggers import MissionComplete, Script, ScriptMessage
 from engine.ui import GameUi, Layout, MainText, MessageLine, modal
@@ -39,7 +41,7 @@ def test_menu_entries_follow_the_exes_order_hotkeys_and_states():
                        else "~Quest Objectives" if i == 0x26 else "~End Quest" if i == 0x27 else "~Return to Game" if i == 0x28 else "?" for i in range(0x40)])
     d = modal.menu_dialog(lay, labels.line)
     assert [b.key for b in d.buttons] == ["s", "l", "o", "n", "q", "e", "r"]
-    assert [b.enabled for b in d.buttons] == [False, False, True, True, False, True, True]     # DECISION: Save, Load, Objectives are disabled; the options windows are built (shell.md 5)
+    assert [b.enabled for b in d.buttons] == [False, False, True, True, True, True, True]      # Save and Load need the slot folder
     assert d.key("e") == ("open", "endquest") and d.key("s") is None and d.key("r") == modal.RETURN and d.key("escape") == modal.RETURN
     assert d.key("o") == ("open", "gameoptions") and d.key("n") == ("open", "soundoptions")
     f = d.frame
@@ -55,6 +57,33 @@ def test_the_options_entries_close_the_menu_and_ask_the_backend_for_their_window
     ui.open_menu()
     ui.apply(("open", "soundoptions"))
     assert ui.options_request == "sound" and not ui.frozen
+
+
+def test_quest_objectives_window_lists_the_known_sub_objectives():
+    text = ("#briefing\r\nFind the sword.\r\nCome back.\r\n#subobjective0\r\nTalk to the elder.\r\n#subobjective1\r\nHidden goal.\r\n"
+            "#subobjective2\r\nSave the smith.\r\n#subobjective3\r\nKill the ogre.\r\nTake its club.\r\n#event1\r\n")
+    w = world()
+    w.script = SimpleNamespace(scenario_vars={0x2F0: 3, 0x2F2: 5, 0x2F3: 1})
+    ui, w = make(w, text)
+    ui.open_menu()
+    ui.apply(("open", "objectives"))
+    d = ui.modals.top
+    assert ui.modals.kinds() == ("objectives",)                                  # the menu is gone (`0x486164` needs `+0x404 == 1`)
+    assert d.lines == ("Find the sword.", "Come back.") and d.caption == "d%x" % 0x44
+    f = d.frame
+    assert f.w == 584 and (d.caption_rect.y - f.y, d.text_rect.y - f.y) == (0x30, 0x44)
+    y0 = 0x44 + 2 * 17 + 0x10
+    assert [(i.table, i.frame, i.rect.x - f.x, i.rect.y - f.y, i.rect.w) for i in d.items] == [
+        ("highlight", 1, 0x50, y0, f.w - 0x80), ("red", 2, 0x50, y0 + 29, f.w - 0x80), ("normal", 0, 0x50, y0 + 58, f.w - 0x80)]      # step = 19 per line + 10
+    assert d.items[0].icon == (f.x + 0x30, f.y + y0 - 3) and d.items[2].lines == ("Kill the ogre.", "Take its club.")
+    base = 0x68 + (0x90 + 0x44 + 34 - 0x68) // 64 * 64
+    assert f.h == 0x68 + (base + 29 + 29 + 48 + 0x28 - 0x68) // 64 * 64
+    ok = d.buttons[0].rect
+    assert (ok.x - f.x, ok.y - f.y, ok.w, ok.h) == (f.w // 2 - 0x30, f.h - 0x3C, 0x60, 0x18)
+    assert ui.key("return") and not ui.frozen
+    ui.mission_text = None
+    ui.apply(("open", "objectives"))
+    assert ui.modals.top.items == ()                                             # a map without a text: the empty window
 
 
 def test_end_quest_victory_is_disabled_until_the_mission_is_complete_and_exits_end_the_game():
