@@ -355,7 +355,7 @@ KIND_SLOT, KIND_PACK, KIND_GROUND = 1, 2, 3
 
 
 def move_item(world, u, src_kind, dst_kind, src_index, dst_index, count=1):
-    """Message `0x22` (`FUN_004f515d` case 0x22) for the hero `u`; kinds 4..8 (the shop) are not modelled.  Returns False when nothing happened.
+    """Message `0x22` (`FUN_004f515d` case 0x22) for the hero `u`; kinds 4..8 are the shop's (`engine/shop.py`, not a sim command).  Returns False when nothing happened.
 
     Source: kind 1 the equipment slot `src_index + 1` (slots above 2 only on humans) taken with `+0x48`; kind 2 the pack entry `src_index` split by
     `count` (`FUN_00529fb6`); kind 3 a sack on the hero's own cell: the pack index becomes `dst_index` and the hero gets the pickup order.

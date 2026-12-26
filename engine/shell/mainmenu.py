@@ -19,7 +19,7 @@ DIR = "main/graphics/MainMenu/"
 CLICK = "sfx/chrgen/ok.wav"                 # `SFX\ChrGen\Ok.wav` (0x5f4e7c, played by 0x4a815f)
 CAPTION_AT = (0xE8, 200)                    # the middle tablet (0x4a7b3f)
 
-#            name,           (x, y, w, h) of button%d.bmp, target screen (None = not built yet)
+#            name,           (x, y, w, h) of button%d.bmp, target screen (None = multiplayer, out of scope)
 BUTTONS = (("NEW GAME",     (204, 52, 104, 96), "newgame"),
            ("MULTI PLAYER", (124, 156, 108, 76), None),
            ("CUT SCENES",   (124, 252, 96, 88), "cutlist"),
@@ -29,9 +29,9 @@ BUTTONS = (("NEW GAME",     (204, 52, 104, 96), "newgame"),
            ("HALL OF FAME", (412, 260, 96, 84), "hall"),
            ("EXIT",         (344, 348, 72, 80), "quit"))
 N = len(BUTTONS)
-# DECISION: what is not built yet is disabled in the original's own way (no highlight, no click); bit n = button n.  LOAD GAME (bit 4) is enabled while the saved-game
+# DECISION: what the engine does not offer (multiplayer) is disabled in the original's own way (no highlight, no click); bit n = button n.  LOAD GAME (bit 4) is enabled while the saved-game
 # folder holds a `game*.sav` (CONFIRMED `FUN_0043ff4a`, `FindFirstFile("\\game*.sav")`; `Shell.slots`, none = disabled).
-DISABLED = 0b00110110                       # Multi player (1), Cut scenes (2, until videos play), Load (4, until a save exists), Server (5) stay off; Hall of fame (bit 6, m3) is on
+DISABLED = 0b00110110                       # Multi player (1), Cut scenes (2, until videos play), Load (4, until a save exists), Server (5)
 LOAD_BIT = 0b00010000
 CUT_BIT = 0b00000100                        # CUT SCENES (`0x43b`) is enabled by the CD / registry check only (`0x48b569`, REA cutscenes-rea.md 5): here, when the backend plays videos
 

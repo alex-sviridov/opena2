@@ -347,7 +347,7 @@ def press(world, camp, command):
     * `0x445`: end the running game (`0x41e`) and back to the main menu (`0x421`).  `0x446`: the load-game window (`0x418`); a disabled button
       does nothing (returns None).
     * `0x41d`: with the mission-ended latch clear (the player left a mission by the menu) it is `0x445`.  Otherwise the mission time is recorded
-      (`tick >> 4`), the server keeps the roster (`FUN_004ebd5f`: the carry-over of saves section 4, not modelled here), the hero Var(0x305)
+      (`tick >> 4`), the server keeps the roster (`FUN_004ebd5f`: the carry-over of saves section 4: `engine/campaign.py`), the hero Var(0x305)
       is recruited (`FUN_004f312a`: `Outcome.recruit`), `ScenarioLeaveLocation` runs, and the next screen follows: chapter >= 0x78 the ending,
       else the world map when a town is available, else the first available location is entered and started."""
     dlg, world.dialog = world.dialog, None

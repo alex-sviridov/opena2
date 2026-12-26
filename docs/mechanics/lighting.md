@@ -59,8 +59,7 @@ that the type-100 handler stores each step ([simulation 2](../engine/simulation.
 apply message `0x445` (`FUN_00442e8b`) reads widget `0xc` into `DAT_00622770` (beside
 Shadows `0x1f`, Dynamic lighting `0x20`, Object animations `0x21`, widget `3` =
 Smoothing `DAT_00622768`) and calls `FUN_0041d3b9(1)` when it changed. The engine's
-options window is phase K (the menu entry is disabled), so the engine's only toggle
-stays `TerrainView.set_time_flow` / the debug key `N`.
+Game Options window does the same (`Settings.day_night` -> `TerrainView.set_time_flow`).
 
 Engine: `TerrainView(time_flow=False)` is that default; `set_clock(tick)`
 repeats the cadence above and `set_time_flow` is the toggle. Client-only

@@ -76,7 +76,7 @@ def expand_line(start, ends):
 
 def unit_speed(u):
     """Speed stat (+0x8c): monsters the data.bin `speed`; humans the Reaction rule of the
-    recompute (`progression.derived_speed`; the load penalty is not modelled); plus `speed_mod`
+    recompute (`progression.derived_speed`; the load penalty comes with `gear_speed`); plus `speed_mod`
     (a test / debug offset) and the effects' `fx.speed` (Haste / Slow: docs/engine/effects.md 5)."""
     t = u.stats
     if t is None:

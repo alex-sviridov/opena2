@@ -346,8 +346,8 @@ Callers: the creation message (type `0x48`, `0x4f6af6`), the multiplayer "invali
 ### 9.4 What the engine does (`engine/party.py`)
 
 `place_party(world, assets, drops, count, start)` builds `count` heroes of the human (`Start_MF` unless `start`, then `Fighter_Hero`, `Mage_Hero`:
-the templates as the maps use them, DECISION: the attributes of the creation screen are not modelled, so the template's own attributes
-stand in for the player's choice), draws the cell as §9.2, places the main hero at radius 0 then 5.., the others at `r`, sets
+the templates as the maps use them; a `HeroSpec` carries the attributes, school and name of the creation screen, [chargen](chargen.md), without one the template's own
+attributes stand in: DECISION), draws the cell as §9.2, places the main hero at radius 0 then 5.., the others at `r`, sets
 `Player.main_hero`; uids `max(uid) + 1 + k` (DECISION for the scenario uid; the exe's `unit+4` is a free id, kept in `Unit.net_id`: [combat §12.6](combat.md)). `stand ground` is not issued (a human unit with no
 order is idle either way, INFERRED). Fresh start = one hero; `record=` (a decoded `.a2c`, `saves.Character`) builds the main hero from the record instead (`apply_record`, [saves §3.6](../formats/saves.md)); the recruited heroes of later maps are units that stay in the player's list (saves §4), a save restores them from the server stream (its creature serialiser is an open question).
 
@@ -362,7 +362,7 @@ the constructor sets the empty string (`0x6ca2ac`); the hero name setters (call 
 creature copy (`0x50e81d`) assign names; the template parser `FUN_005145d1` ("Unknown" and the name tables `0x68f5f0` / `0x68d338`) writes the `+0x80` of the *unit type object*,
 not of a creature. So the named creatures are the player heroes; a map unit has no name and is never found by the second loop (the campaign scripts need it only for
 the cases where the first loop fails). Engine: `triggers.find_named_hero(creatures, k)` over `world.units` with `Unit.name` (set by `party.apply_record`;
-a fresh `Start_*` hero has no name in the engine: the creation screen's name is not modelled).
+a fresh `Start_*` hero gets the creation screen's name from its `HeroSpec`; without one it has none).
 
 ## 10. The placement search `FUN_00510089` and the free-cell test
 
@@ -419,7 +419,7 @@ and enters it; `ScenarioEnterLocation` zeroes the 16 variables `0x2f0..0x2ff` (t
 -> leave (town 1 also leaves the available list); a mission `n` (`0x10001da5`) -> clear Var(`0x305`); the location leaves the list; `Var(0x380 + n) := 1`; unlocks (`campaign.UNLOCK`: 10 -> mission 20,
 20 -> town 2 and mission 21 when `Var(0x304)` (a map-20 script variable, [11.1](#111-variable-map); an earlier draft said `0x303`), 31 -> 32, 40 -> missions 50 and 60 and `Var(0x305) := 0x17`, 50 -> town 3, 60 -> mission 80); cutscene codes 10 -> 1, 30 -> 2, 70 -> 3 when
 `Var(0x309) == 0 and Var(0x30a) != 0`, 80 -> 3 when the reverse, 110 -> 4 (`Var(0x30b) == 0`) or 5; `Var(0x300) += 10` when `n % 10 == 0`; then the shop tables
-([items §13](../data/items.md#13-campaign-town-shops-scenariodll)). The rest of the DLL state (variables, mercenary markers, town dialogue, the talk-offered missions) is in 11.1-11.5. Not modelled: the shop tables.
+([items §13](../data/items.md#13-campaign-town-shops-scenariodll)). The rest of the DLL state (variables, mercenary markers, town dialogue, the talk-offered missions) is in 11.1-11.5. The shop tables are `sim/campaign.py` `shop_update` / `shop_blocks`.
 
 ### 11.1 Variable map
 
@@ -604,7 +604,7 @@ new-game chain (open question "Main shell"). **Unimplemented kinds** log `not im
 
 Tests: `tests/test_engine_mission32.py` (win by attacking the sword carrier, script loss, hero loss, replay hash, no unsupported kinds, the once-only report).
 
-**Left for phase K** (documented no-ops or absent): variable references 8000-9999 (never written in the exe), unit names `>= 11001`, instant 37 (set music) and the other unnamed kinds ("Bad instant"),
+**Left at J3** (the hero recruit, roster, town and start menu are built since: [campaign](campaign.md), [shell](shell.md)): variable references 8000-9999 (never written in the exe), unit names `>= 11001`, instant 37 (set music) and the other unnamed kinds ("Bad instant"),
 hero recruit `FUN_004f312a` / `FUN_004f36c0` and the roster carry-over (decoded, L1), the town stand-in (11.5), the start menu / new-game screen (the UI sounds of the `0xfe` / `0xfd` / `0xfa` messages are built in K11, [audio §2.5](audio.md)).
 
 ## Open questions

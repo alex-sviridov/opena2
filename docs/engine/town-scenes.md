@@ -245,7 +245,6 @@ Anim rows are those of sections 3.2, 4, 5 (frames, positions, sounds, timers). R
 
 ## 8. Open questions
 
-2. The story window of an NPC click in the scene (text, Ok pages 2.. and their voices) is not hosted by `TownScene` yet: L7 built the window as `engine.inn.Dialogue` + `Inn._dialogue_ops` (town.md 5 "L7 as built"), reusable here; the Save / Load windows of the scene menu are not built.
 4. Play-test only: whether the dither noise of the human mask can be felt; animation speeds.
 
 ## 9. L6 round (REA + the build, 2026-11-14 / 15)

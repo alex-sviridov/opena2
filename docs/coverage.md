@@ -242,6 +242,8 @@ The idle party (nothing ordered) is still lost within 1600 ticks on maps 43, 60,
 
 ### 2. What the engine still ignores or approximates, per backlog feature
 
+*State of K12 (2026-11-10), kept as history: the shell, the town, the campaign carry-over, save / load and the cutscenes of rows 4-6 have been built since, as have the busy-caster animation and the lens border of row 2.*
+
 Evidence: the generated tables above (script kinds, spells, unit classes), the smoke run, the open-questions list, and four scans made for K12 (script messages, campaign
 variables, named heroes, drop locations). "Maps" = maps whose data contains the thing; "share" = how much of the map it is.
 

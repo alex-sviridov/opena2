@@ -60,7 +60,7 @@ Rules (all from the window docs):
 | `0x41d` flow, carry-over, recruit | `CampaignGame.leave_mission` ([campaign](campaign.md)) | split the stand-in: keep the carry-over / `LeaveLocation` / recruit, stop calling `visit_towns` from it when the town screens exist |
 | `EnterInn(words)` at every inn opening, `TalkTo` per click | `sim/campaign.enter_inn_words`, `talk_to`; `CampaignGame.visit_towns()` = the policy "talk to everyone, hire nobody" | the inn screen calls the same two functions per click; **`visit_towns` stays as the headless oracle** and must give the same `TalkTo` set as a scripted full click sequence ([town-inn 4](town-inn.md#4-what-the-headless-side-can-test-what-needs-eyes)) |
 | available list, party point | `Scenario.available`; no party point | the map window's state (`+0x104/+0x108`, not saved: [town-worldmap 5.2](town-worldmap.md#52-available-list-and-the-campaign)) |
-| shop table, gold | gold on `CampaignGame`, **no shop table** ([triggers 11 "Not modelled"](triggers.md)) | the DLL shop blocks + `itemgen` stock, [town-shop 5](town-shop.md#5-data-read--written) |
+| shop table, gold | gold on `CampaignGame`; the shop table was missing at L3 (built since: `sim/campaign.py` `shop_update`, `engine/shop.py`) | the DLL shop blocks + `itemgen` stock, [town-shop 5](town-shop.md#5-data-read--written) |
 | scene, map, windows | `engine/shell/locations.py` (L2 text stand-in: party, gold, missions, Main Menu) | replaced screen by screen; the stand-in stays until the map exists |
 | mask, window table | `engine/shell/machine.py` (`GRAPH`) | a mask-like state for the town screens: scene / inn / shop as `Screen`s of the shell graph, the map as one, `0x42e` and `0x42d` as transitions |
 

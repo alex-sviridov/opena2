@@ -152,10 +152,10 @@ through `0x4021fe` only) or `0x6a` (`0x41356d`: removes the view entry; its serv
 banks `0x627d40` built by `0x4c4bf1`-`0x4c4d5d` from `sfx\characters\<m|f>_fighter\...`); that folder does not exist in the install, so the **speech test is silent in the GOG
 game** (a missing file fails silently, 3.1). The SFX test (wParam 7) plays table id 100 `units/sword`.
 
-### 2.6 Not built (documented)
+### 2.6 Town sounds and script music
 
-Town scenes and shops (`0x438570` / `0x4a0ff0` loops, enter / leave sounds, NPC speech `0x4dc84c`, shop speech `0x4b5ffa`; the town-window sounds are in 2.7): there are no town scenes yet (phase K
-backlog; the shop sound slots and their files are in [town-shop 6](town-shop.md#6-sounds-music-and-tips)); the speech *names* are specified in [sound §4.3](../formats/sound.md#43-speech) and the player will reuse the same mixer. Script instant 37
+Town scenes and shops (`0x438570` / `0x4a0ff0` loops, enter / leave sounds, NPC speech `0x4dc84c`, shop speech `0x4b5ffa`) are built in the shell on the same mixer (2.7,
+[town-shop 6](town-shop.md#6-sounds-music-and-tips), speech names [sound §4.3](../formats/sound.md#43-speech)). Script instant 37
 "set music node" does nothing in the exe ([triggers §instants](triggers.md)).
 
 ### 2.7 Town window sounds and the shop speech (CONFIRMED)
@@ -323,7 +323,7 @@ Files: `engine/backend_pygame/audio.py` (`NullAudio`, `Audio`, `MusicPlayer`, `w
 * **Order / select voices.** The window's queue is a `TapQueue`: every command put (mouse orders, bar buttons, hotkeys, selection release) is also kept in `tap`; each frame the new ones go to `Director.frame(commands=)` (only the viewer's non-AI commands speak). The sim runs with `keep_sound_events=True` when audio is on.
 * **UI sounds** (`GameUi.sound(id, priority)`, `take_sounds()`; the UI plays nothing itself): dialog button press (2) on an enabled button; command-bar button (8) when the press runs a button (`BarWindow.clicked`); info panel mode / menu / pack / book buttons (1) on the release, plus 7 for pack / book; pack and book toggles by key, button or
   Space (7; Space opening both plays it twice, as the two messages do); mission-complete (14) / failed (16) dialogs when pushed; the `("sound", slot, 0xDC)` actions of `message_action` (slots 16 / 14); the chat echo line (`0x91`, `message` 15 at priority 100). **Not duplicated:** the skill-up line plays no UI sound because the sim's `skillup` event
-  already plays `message` for the viewer's own heroes (§2.1); of the other `message` sites `0x93`, `0xb9` and the sub-types 8 / `0x10`-`0x80` never play in single player (2.1), sub-type 5 is the cheat-code line; 6 and 7 have no engine source. Option-toggle lines have none in the exe. Not built: the options slider test button (`0x474`, no options screen), town sounds.
+  already plays `message` for the viewer's own heroes (§2.1); of the other `message` sites `0x93`, `0xb9` and the sub-types 8 / `0x10`-`0x80` never play in single player (2.1), sub-type 5 is the cheat-code line; 6 and 7 have no engine source. Option-toggle lines have none in the exe.
 * **CLI.** `run` / `play`: `--mute`, `--sfx-volume N`, `--music-volume N`, `--speech-volume N` (clamped 0-100, override the settings file for the run, which is only read, never written), `--no-audio` (no `Audio` at all). `replay SESSION [--verify] --audio-log CSV`: the sim of the replay keeps its sound events, after each step
   `NullAudio.frame` runs on the replay clock (`tick * 1000 // 16`: the default speed, the journal has no speed) with a `PartyCamera` (480 px square view centred on the viewer's live units), **default settings** (the log must not depend on the user's file), the audio seed = the session seed, the music started with the map's zones. The CSV has two `#` header lines then the §7 columns. Hash, tick and `--verify` are identical with and without the option (tested).
 * **Measured.** 400 frames of map 32 with the dummy driver run at the same 7.0 s (60 fps cap) with and without audio; a `NullAudio` replay of 400 ticks adds a few rows (ambience one-shots, the select voice).

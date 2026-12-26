@@ -213,7 +213,7 @@ class PickUp(Command):
 @dataclass(frozen=True)
 class MoveItem(Command):
     """Server message `0x22` (client `FUN_0041a20c`): move an item between the hero's containers.  Kinds: 1 equipment slot (`index + 1`), 2 pack entry,
-    3 ground sack; `count` splits a stack.  Shop kinds 4..8 are not modelled.  Semantics: `gear.move_item`."""
+    3 ground sack; `count` splits a stack.  Kinds 4..8 are the shop's (`engine/shop.py`).  Semantics: `gear.move_item`."""
     player_id: int
     unit_id: int
     src_kind: int

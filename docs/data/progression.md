@@ -202,8 +202,8 @@ template has a `health`/`mana` modifier, only `spirit`, `speed`, `scanRange`, pr
 | 2M_Knight4 | 137 / 390 | 58 / 267 |
 
 `allods2.formats.progression.derived_vitals(template)` implements the formula and `World._load_units` uses it for every human (`Unit.hp_max`,
-`Unit.mana_max`, `Unit.mana`; a map `hp` still sets the current HP, a map `max_hp` below the default sets the maximum). Not modelled yet: the equipment /
-effect bonus block (`bonus_hp`/`bonus_mana`, no template has one), re-running the recompute after a skill-up, and the difficulty tweak.
+`Unit.mana_max`, `Unit.mana`; a map `hp` still sets the current HP, a map `max_hp` below the default sets the maximum). The equipment bonuses and the
+recompute at run time are `engine/sim/gear.py`; the difficulty tweak is [ai 10.1](../engine/ai.md).
 
 Carry-over of hero state between maps (CONFIRMED, [saves](../formats/saves.md)): the maps hold nothing (§6 above); in single player the heroes simply stay in the player's unit list when the server
 cleans the map (`FUN_004ebd5f`: effects removed, summons deleted, humans keep XP / items / spells and get HP and mana at their maxima). The hero *record* (`.a2c`, `FUN_004ea6ab`: template

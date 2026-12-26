@@ -19,7 +19,7 @@ then it picks a rect `i = rand() / (0x7fff / 5)` of the five rects (`+0x80`: the
 a running frame is drawn first, then when `now - t0 > 63` the frame becomes `(f + 1) % 15` and `t0 := now` (frame 0 = idle again).  **Hint pulse** (`0x4364f7`, called only while TipsMode is on and the tips window exists; it is not a cross-fade): for the tip step `+0x218`
 (0 heroes, 1 levels, 2 Cancel / OK, later steps nothing) it cycles the group's widgets with a 300 ms phase unless the pointer is over the group (then the 500 ms quiet timer restarts and the phase resumes after the hovered widget);
 the pulse draws the hero-0 portrait `h1sel` (or `h1sel2` in phase 1) at (112, 44) plus `h3on` / `h4on` in phases 2 / 3, the level pictures `level<n>l` (`lon` while that level is selected), or `cancell` / `okl`.  The hero vectors (`+0x94 / 0xa8 / 0xbc`) are indexed in screen order (h1, h2, h3, h4 = values 0..3).
-Not built: the OK goes on to the character generator panel `+0x36c` (`chargen.py`, L2: `0x4891d8` copies name, level `+ 1` and the hero code, then shows the panel)."""
+The OK goes on to the character generator panel `+0x36c` (`chargen.py`, L2: `0x4891d8` copies name, level `+ 1` and the hero code, then shows the panel)."""
 
 import random
 

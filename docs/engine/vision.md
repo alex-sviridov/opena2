@@ -73,7 +73,7 @@ with sight 0 get none; the engine draws structure dots too, `minimap.draw_struct
   Value 2 only calls `FUN_0041e3f0(0x430, 0)`, a `PostMessage` of window message `0x430` to the client's window (`this+0x1c`): no fog effect (CONFIRMED).
   CONFIRMED. Engine: `vision.reveal_all(world)`, `vision.hide_all(world)`, reachable through the chat line (`GameUi.send_chat`, [ui-layout 11.5](ui-layout.md)) once `GameUi.cheat_level > 0x32`; the cheat byte `+0xa78` of `FUN_0053dd90` is set to `0x6a` by the typed cipher code ([ui-layout 11.5](ui-layout.md); the engine's `GameUi.send_chat` implements it), so the default is off until the code is typed.
 * Saves: `game%d.sav` section `Fog` (`FirstState`, `Data` = run lengths of bit `0x8000` over all tiles), written `0x48e537`-`0x48e629`, read
-  `0x48d699`-`0x48d795` only with `InBattle`; bit `0x4000` is recomputed at the next refresh. The engine saves/loads when phase K builds save/load (state: `World.fog`).
+  `0x48d699`-`0x48d795` only with `InBattle`; bit `0x4000` is recomputed at the next refresh. Engine: `World.fog` in the mission save ([saves 7.1](../formats/saves.md)).
 * DECISION: `engine run` draws fog (the game always does); `--no-fog` switches it off. `engine screenshot`/world defaults stay fog-free so the existing
   goldens keep their meaning; `--fog` opts in. `Simulation(world, vision=True)` after `vision.enable(world, viewer)`.
 
@@ -81,7 +81,7 @@ with sight 0 get none; the engine draws structure dots too, `minimap.draw_struct
 
 * Status: built (J2). Update cost on a 256 x 256 map with 24 own units: 24 cold masks about 11 ms once (cached per `(x, y, sight)`), a full refresh about 4 ms warm (`tests/test_engine_vision_view.py`, limit 15 ms).
 * DECISION: the very first `vision_system` pass reveals every own observer at once (no stored cell yet = a changed cell, the exe's `+0xc8/+0xcc` start unequal), instead of waiting for tick 32; VERIFY IN GAME 1 decides.
-* Not built: save/load of `World.fog` (needs the phase K writers), a debug key for `reveal_all` / `hide_all`, frozen animation of explored structures follows `animate=False` only.
+* Not built: a debug key for `reveal_all` / `hide_all`, frozen animation of explored structures follows `animate=False` only.
 * `World.fog`: `(h, w) uint16` tile words (bit constants `FOG_SEEN = 0x4000`, `FOG_EXPLORED = 0x8000`), `None` = no fog (everything visible);
   `World.fog_viewer` = player id (1); `World.fog_rev` counter (bumped on any change, minimap/overlay caches key on it); entities' last revealed cell in
   `vision` side table `world.fog_cells` (`obj+0xc8/+0xcc`). `dump()` adds `"fog"` (a crc of the array) only when on.

@@ -75,18 +75,18 @@ is drawn from its equipment (orange cloak, [animation §1.3](formats/animation.m
 
 ## Known differences and gaps
 
-- No start menu or new-game screen: the shell exits after the end dialog ([triggers §12](engine/triggers.md#12-j3-win-and-lose-on-map-32)).
-- Sound and music play through pygame.mixer ([audio.md](engine/audio.md), K11): not yet judged by ear (VERIFY BY EAR list); no town / shop speech (no towns yet).
-- No save / load; no campaign flow between missions ([campaign](engine/triggers.md#11-the-end-of-mission-flow)): hero recruit, roster carry-over.
-- Interface: the Heads panel is only a picture (no hero windows), no town / shop windows, menu entries of later phases disabled.
+- `play MAP` starts one map outside the campaign (the program ends after the end dialog); `python -m engine` is the whole game (shell, towns, saves).
+- Sound and music play through pygame.mixer ([audio.md](engine/audio.md), K11): not yet judged by ear (VERIFY BY EAR list).
+- Interface: in a mission the Heads panel is only a picture (as in the original).
 - Spells: area damage (Fire Ball, Blizzard, Acid Stream) hits structures, nothing else targets them (attack orders on structures are accepted and fought like creatures);
   the Prismatic Spray chain, Lightning / Spray bolts and the Fire Ball explosion (lights, steam, burnt ground, burning trees)
   are built, but the status effects of units other than Invisibility and Stone Curse (poisoned, blessed, hasted, ...) have no drawing of their own.
-- Triggers: 37 (set music) and the unnamed kinds are not implemented
-  (`not implemented:` lines in `engine.log`).
+- Triggers: the unnamed kinds, which no map uses, are not implemented (`not implemented:` lines in `engine.log`); 37 (set music) does nothing in the exe either.
 - Multiplayer is out of scope.
 
 ## Phase K backlog, by evidence (K12, 2026-11-10)
+
+*History: everything in this table and the next steps has been built since (CLAUDE.md, "Known so far"); what is left is in [open-questions](open-questions.md).*
 
 The first list was by value (written before K0); this one is by data and docs. Evidence, effort guesses and the reasoning: [coverage.md](coverage.md#re-plan-with-the-objective-run-k12-2026-11-10).
 At K12: **45 of 46 maps reach "Mission Complete" in the objective run** (`python -m engine objective`; map 77 needs a fight the oracle cannot play), 46 of 46 have no known

@@ -54,7 +54,7 @@ class Services:
     pcm: Callable = _nothing                # (samples int16 (n, 2) | None, rate): queue video audio; None only keeps the queue fed (a cutscene screen, every update)
     pcm_stop: Callable = _nothing           # (): cut the video audio
     video: bool = False                     # True: the backend can show a video (`Video` scene op + `pcm`); False = the old placeholders (`video skipped: ...` logged, tests)
-    autosave: Callable = _nothing           # (slot number): the original's game%d.sav autosave (9999 mission start, 9998 leaving a town); saving is not built
+    autosave: Callable = _nothing           # (slot number): the original's game%d.sav autosave (9999 mission start, 9998 leaving a town): an observer hook, `Shell.autosave` writes the file
     events: list = field(default_factory=list)
 
 
@@ -330,8 +330,8 @@ class Shell:
 
     def speak_town(self, key):
         """Voice the first page of the `town.txt` section `#<key>` (an NPC click / the human gate guard; `FUN_0041d15e` opens the story window whose page 1 `FUN_004dc84c` voices):
-        the file `townscene.town_voice` names for the main hero's class, played on the speech bus if it exists in the install.  The window and its text are not built (the Ok pages 2.. are
-        not voiced).  Returns the game path played, or None."""
+        the file `townscene.town_voice` names for the main hero's class, played on the speech bus if it exists in the install.  The fallback of `TownScene` without
+        a text file: the window with its pages is `storywin.StoryWindow`.  Returns the game path played, or None."""
         from engine import townscene as TS
         from allods2.text import decode_text
         if self.fs is None:

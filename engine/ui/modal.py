@@ -100,7 +100,7 @@ def _buttons(frame, entries):
 
 def menu_dialog(layout, dialogs, files=False):
     """The in-game menu (message `0x416`): Save, Load, Options, Sound, Objectives, End Quest, Return.  Game Options (`0x41b`) and Sound Options (`0x422`) open the
-    shell's options windows (docs/engine/shell.md 5); the entries whose window is not built (Quest Objectives; Save and Load unless `files`, the session has a slot folder: L10e-B) are disabled (DECISION: the exe enables them)."""
+    shell's options windows (docs/engine/shell.md 5); Quest Objectives (window not built) and Save / Load without `files` (the session has no slot folder: L10e-B) are disabled (DECISION: the exe enables them)."""
     frame = widget_rect(layout, "menu.frame")
     save_on, load_on = files if isinstance(files, tuple) else (bool(files), bool(files))        # (Save, Load): Load needs any `game*.sav` (`FUN_0043ff4a`)
     entries = [(dialogs(D_SAVE), save_on, ("open", "save") if save_on else NOOP), (dialogs(D_LOAD), load_on, ("open", "load") if load_on else NOOP), (dialogs(D_OPTIONS), True, ("open", "gameoptions")),
