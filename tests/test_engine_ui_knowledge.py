@@ -103,11 +103,13 @@ def test_own_allied_and_owner_zero_are_always_level_7_and_the_cheat_flag_too():
     m = foe(w)
     assert I.detail(w, 1, own) == 7 and I.detail(w, 1, m) == 0
     assert I.detail(w, 1, m, know_all=True) == 7
-    w.players[2].relations = (2, 0)                                    # owner 2 allied toward player 1
+    w.players[2].relations = (0x10, 0)                                 # owner 2 gives its vision to player 1: client bit 8
     assert I.detail(w, 1, m) == 7
+    w.players[2].relations = (2, 0)                                    # an alliance alone does not (`FUN_00504e87`)
+    assert I.detail(w, 1, m) == 0
     w.players[2].relations = (0, 0)
-    w.players[1].relations = (0, 0x10)                                 # the viewer shares vision with player 2
-    assert I.detail(w, 1, m) == 7
+    w.players[1].relations = (0, 0x10)                                 # nor does the viewer's own vision bit
+    assert I.detail(w, 1, m) == 0
     w.players[1].relations = (0, 0)
     m.owner = 0
     assert I.detail(w, 1, m) == 7
@@ -159,3 +161,44 @@ def test_only_a_living_hero_killer_counts_and_summoned_victims_still_do():
     run(Simulation(w), 3)
     assert not [x for x in w.fight_log if isinstance(x, Killed)]
     assert len([x for x in w.fight_log if isinstance(x, Removed)]) == 3
+
+
+def test_hostile_is_the_viewers_own_war_bit():
+    w = world()
+    m = foe(w)
+    w.players[1].relations, w.players[2].relations = (0, 0), (1, 0)    # only the owner is at war
+    assert not I.is_hostile(w, 1, m)
+    w.players[1].relations, w.players[2].relations = (0, 1), (0, 0)    # only the viewer is
+    assert I.is_hostile(w, 1, m)
+    m.owner = 1
+    assert not I.is_hostile(w, 1, m)
+
+
+def test_owners_that_give_vision_reveal_cells_and_show_their_hidden_units():
+    from engine.sim import vision
+    from engine.view import fog as F
+    w = world()
+    m = foe(w)
+    m.x, m.y = 20, 20
+    vision.enable(w)
+    vision.vision_system(w, [])
+    assert not F.unit_visible(w, m) and not w.shares_view(2)
+    w.players[2].relations = (2, 0)
+    assert not w.shares_view(2)
+    w.players[2].relations = (0x12, 0)
+    assert w.shares_view(2) and F.unit_visible(w, m)
+    assert m.id in [i for i, *_ in vision._observers(w)]
+
+
+def test_the_campaign_keeps_the_table_across_missions_and_snapshots():
+    from engine import campaign as CG
+    g = CG.CampaignGame()
+    k = g.knowledge_view()
+    assert [k.credit(77), k.credit(77)] == [True, True] and g.knowledge[77] == 2
+    k2 = g.knowledge_view()                                            # the next mission
+    k2.credit(77)
+    assert k2.level(77) == 1 and g.knowledge[77] == 3 and len(g.knowledge) == TABLE_SIZE
+    g2 = CG.CampaignGame.from_snapshot(g.snapshot())
+    assert g2.knowledge == g.knowledge
+    g2.knowledge_view().credit(77)
+    assert (g2.knowledge[77], g.knowledge[77]) == (4, 3)

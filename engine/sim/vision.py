@@ -1,4 +1,4 @@
-"""The player's fog of war (docs/engine/vision.md): the viewer's own units and structures reveal cells in the world's tile words.
+"""The player's fog of war (docs/engine/vision.md): the units and structures of the viewer, and of owners sharing vision with it, reveal cells in the world's tile words.
 
 Client state in the exe, nothing in the simulation reads it; the system only keeps `World.fog` current.  Integer math, no RNG.
 """
@@ -53,14 +53,14 @@ def _mask(world, x, y, sight):
 
 
 def _observers(world):
-    """(id, cell x, cell y, sight word) of everything of the viewer's that reveals: units and corpses of death stage < 3 (`FUN_0046df20`),
+    """(id, cell x, cell y, sight word) of everything that reveals for the viewer (`World.shares_view` owners): units and corpses of death stage < 3 (`FUN_0046df20`),
     structures with a scan range (`FUN_00460b76` centre = cell + half the footprint)."""
-    me = world.fog_viewer
+    owners = {p for p in world.players if world.shares_view(p)}
     for u in list(world.units.values()) + list(world.corpses.values()):
-        if u.owner == me and death_stage(u.hp) < 3:
+        if u.owner in owners and death_stage(u.hp) < 3:
             yield u.id, u.x, u.y, unit_sight(world, u)
     for ob in world.objects.values():
-        if ob.kind == "structure" and ob.owner == me and ob.sight:
+        if ob.kind == "structure" and ob.owner in owners and ob.sight:
             w = max(dx for dx, _, _ in ob.footprint) + 1
             h = max(dy for _, dy, _ in ob.footprint) + 1
             yield ob.id, ob.x + w // 2, ob.y + h // 2, ob.sight
@@ -91,11 +91,11 @@ def vision_system(world, commands):
 
 def _drop_hidden_selection(world):
     """`FUN_00468762`: a foreign unit with S = 1 (none of its four tiles in sight) that is selected (`obj+0x80`) is deselected the same view tick
-    (info-panel selection of a monster that walks into the fog).  Own units have S = 0 always."""
+    (info-panel selection of a monster that walks into the fog).  Units of `World.shares_view` owners have S = 0 always (`0x4687dd`)."""
     p = world.players.get(world.fog_viewer)
     if p is None or not p.selection:
         return
     keep = tuple(i for i in p.selection
-                 if (u := world.units.get(i)) is None or u.owner == world.fog_viewer or v.cell_in_sight(world.fog, u.x, u.y))
+                 if (u := world.units.get(i)) is None or world.shares_view(u.owner) or v.cell_in_sight(world.fog, u.x, u.y))
     if keep != p.selection:
         p.selection = keep

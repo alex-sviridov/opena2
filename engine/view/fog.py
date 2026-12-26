@@ -15,8 +15,8 @@ def active(world):
 
 
 def unit_visible(world, u):
-    """`FUN_00468762`: the viewer's own units always; others when one of the four tiles of their cell has both bits."""
-    return world.fog is None or u.owner == world.fog_viewer or v.cell_in_sight(world.fog, u.x, u.y)
+    """`FUN_00468762`: units of the viewer and of owners sharing vision with it always; others when one of the four tiles of their cell has both bits."""
+    return world.fog is None or world.shares_view(u.owner) or v.cell_in_sight(world.fog, u.x, u.y)
 
 
 def cell_visible(world, x, y):
@@ -30,8 +30,8 @@ def item_visible(world, it):
 
 
 def structure_state(world, ent):
-    """`S` of `FUN_00461460`: 0 in sight (always for the viewer's own), 1 explored, 2 never seen."""
-    if world.fog is None or ent.owner == world.fog_viewer:
+    """`S` of `FUN_00461460`: 0 in sight (always for `World.shares_view` owners), 1 explored, 2 never seen."""
+    if world.fog is None or world.shares_view(ent.owner):
         return 0
     return v.structure_state(world.fog, [(ent.x + dx, ent.y + dy) for dx, dy, _ in ent.footprint])
 

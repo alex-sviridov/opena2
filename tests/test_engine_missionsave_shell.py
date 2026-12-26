@@ -61,6 +61,19 @@ def test_a_campaign_mission_start_writes_game9999_with_the_restart_description(t
     assert lm.campaign.camp.location == g.camp.location and lm.world.script.scenario_vars is lm.campaign.camp.vars
 
 
+def test_the_kill_counts_ride_in_the_mission_and_town_saves(tmp_path):
+    g = campaign()
+    sh, started = shell(tmp_path, g)
+    sh.start("game", campaign=g, mission=g.next_mission())
+    g.knowledge_view().credit(77)                                       # a kill of the running mission
+    assert sh.save_mission(started[0], "game0000.sav", "mid mission") is None
+    lm = M.world_from_save(S.parse_save(sh.slots.read("game0000.sav")), g.assets)
+    k = lm.campaign.knowledge_view()
+    assert k.table[77] == 1 and sum(k.table) == 1
+    k.credit(77)
+    assert CampaignGame.from_save(lm.campaign.to_save("town"), assets=g.assets).knowledge[77] == 2
+
+
 def test_loading_a_mission_file_resumes_it_without_a_new_autosave(tmp_path):
     g = campaign()
     sh, started = shell(tmp_path, g)

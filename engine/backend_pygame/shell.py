@@ -143,6 +143,7 @@ def run(a, parser, PlaySession, make_audio, audio_settings):
         else:
             ns.map, ns.difficulty = params["map"], params["difficulty"]
             ns.hero_name = params.get("name") or a.hero_name
+        ns.knowledge = camp.knowledge_view() if camp is not None else None      # the kill counts per unit type outlive the mission (ui-layout 11.1)
         ns.speed, ns.settings = a.speed, stored             # None = the settings file's game speed
         play = PlaySession(ns, parser, assets, audio, in_shell=True)
         play.option_services = services

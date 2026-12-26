@@ -734,7 +734,7 @@ class World:
         self.unbuilt_casts = {}     # spell number -> releases whose effect handler is not built (sim/spells.py `stub_release`), not part of dump()
         self.script = None          # sim/triggers.py `Script` once `triggers.enable` compiled the map's section 7; dumped only then
         self.fog = None             # (h, w) uint16 tile words with the exe's fog bits (allods2.vision), None = no fog; sim/vision.py `enable`
-        self.fog_viewer = 1         # the player whose units reveal cells (FUN_0041e860: only the viewer's own)
+        self.fog_viewer = 1         # the player whose view the fog is (`shares_view`: the owners whose units reveal cells for it)
         self.fog_rev = 0            # bumped whenever the tile words change (overlay / minimap cache key), not dumped
         self.fog_cells = {}         # entity id -> (x, y) last revealed cell (`obj+0xc8/+0xcc`), not dumped
         self._fog_masks = {}        # (x, y, sight word) -> list of mask cells (allods2.vision.sight_mask), not dumped
@@ -1060,6 +1060,15 @@ class World:
         n = self._next_carrier
         self._next_carrier += 1
         return n
+
+    def shares_view(self, owner, viewer=None):
+        """`FUN_0041e860(owner)` (CONFIRMED): bit 8 of the viewer's client relation word toward `owner`.  The server sets it when the owner's relation
+        toward the viewer has the vision bit 0x10 (`FUN_00504e87`); the own slot always has it (`0x560b24`).  `viewer`: default the fog's."""
+        viewer = self.fog_viewer if viewer is None else viewer
+        if owner == viewer:
+            return True
+        p = self.players.get(owner)
+        return p is not None and 0 < viewer <= len(p.relations) and bool(p.relations[viewer - 1] & 0x10)
 
     def find_unit(self, uid):
         """A unit by id, living or dead (the exe's object lookup: a ground corpse keeps its id until its death stage 5)."""

@@ -444,7 +444,7 @@ def _unit(ctx, u):
         return
     mask = u.effect_mask
     invisible = bool(u.hidden or mask >> INVISIBILITY_BIT & 1)
-    if invisible and u.owner != ctx.world.fog_viewer:   # effect 0x20 and the owner is not the viewer (`FUN_0041e860`, player flag 8): nothing at all
+    if invisible and not ctx.world.shares_view(u.owner):   # effect 0x20 and the owner shares no vision (`FUN_0041e860`, relation bit 8): nothing at all
         return
     stone = bool(mask >> STONE_CURSE_BIT & 1) and death_stage(u.hp) <= 2     # effect 0x2c: frozen frame, GRAY table, death stage <= 2 (`0x463b5c`; the effect pass runs for dying units, effects.md 6)
     ref = unit_frame(aset, u, ctx.tick, stone)

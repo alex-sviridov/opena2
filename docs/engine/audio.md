@@ -143,9 +143,9 @@ sub 7 for `#show map` / `#hide map`: line (5000 ms) + sound; sub 5 is built too:
 player: sub 8 (an "Enemy N Mercenary" network line, `0x4f70e2`), sub `0x10` / `0x20` / `0x40` / `0x80` (quest events: the queue `0x68d360` is fed by the
 multiplayer-only quest code `0x52f8e2`, [items 14](../data/items.md#14-quests-and-the-item-upgrade-message-0x38)), `0x93` (sent by `FUN_00505697` only inside the
 `server+0x74 != 0` branch of the chat handler and by the "kicked from server" client routine `0x492a3a`: multiplayer). `0xb9` (the "Diplomacy changed: A > B" line, three
-sites `0x414342`, `0x4144cd`, `0x414658`, sender `FUN_00504e87`) is reachable: at player start (`0x4f21a8`) and from script instant 10 "Change diplomacy"
-([triggers](triggers.md)); it prints only for a player that is not computer controlled and whose stored relation word changed. The engine has no diplomacy matrix
-and the instant is a no-op, so `0xb9` stays unbuilt.
+sites `0x414342`, `0x4144cd`, `0x414658`, sender `FUN_00504e87`) is sent in single player (at player start `0x4f21a8`, by script instant 10
+"Change diplomacy", [triggers](triggers.md)), but the line and its sound are only for a player that is not computer controlled, and every map player is one
+([ui-layout 11.5](ui-layout.md#115-on-screen-messages)): never in single player, nothing to build.
 **Item pick-up and gold (CONFIRMED, exhaustive):** the 58 callers of the play routine `0x45aa2f` were all listed; none belongs to the client cases `0x67` (gold: a text line
 through `0x4021fe` only) or `0x6a` (`0x41356d`: removes the view entry; its server sender is `FUN_00504b3a`). The only audible reaction is the hero's pickup voice (2.3).
 **The options speech-test button (`0x43da49`, wParam 8):** plays the sound object at `[0x627d48]`, which is `select/2` of the generic bank `m_fighter` (the array of two 0x6c
@@ -323,7 +323,7 @@ Files: `engine/backend_pygame/audio.py` (`NullAudio`, `Audio`, `MusicPlayer`, `w
 * **Order / select voices.** The window's queue is a `TapQueue`: every command put (mouse orders, bar buttons, hotkeys, selection release) is also kept in `tap`; each frame the new ones go to `Director.frame(commands=)` (only the viewer's non-AI commands speak). The sim runs with `keep_sound_events=True` when audio is on.
 * **UI sounds** (`GameUi.sound(id, priority)`, `take_sounds()`; the UI plays nothing itself): dialog button press (2) on an enabled button; command-bar button (8) when the press runs a button (`BarWindow.clicked`); info panel mode / menu / pack / book buttons (1) on the release, plus 7 for pack / book; pack and book toggles by key, button or
   Space (7; Space opening both plays it twice, as the two messages do); mission-complete (14) / failed (16) dialogs when pushed; the `("sound", slot, 0xDC)` actions of `message_action` (slots 16 / 14); the chat echo line (`0x91`, `message` 15 at priority 100). **Not duplicated:** the skill-up line plays no UI sound because the sim's `skillup` event
-  already plays `message` for the viewer's own heroes (§2.1); the other `message` sites (`0x93`, `0xb9`, sub-types 5-8 / `0x10`) have no engine source yet. Option-toggle lines have none in the exe. Not built: the options slider test button (`0x474`, no options screen), town sounds.
+  already plays `message` for the viewer's own heroes (§2.1); of the other `message` sites `0x93`, `0xb9` and the sub-types 8 / `0x10`-`0x80` never play in single player (2.1), sub-type 5 is the cheat-code line; 6 and 7 have no engine source. Option-toggle lines have none in the exe. Not built: the options slider test button (`0x474`, no options screen), town sounds.
 * **CLI.** `run` / `play`: `--mute`, `--sfx-volume N`, `--music-volume N`, `--speech-volume N` (clamped 0-100, override the settings file for the run, which is only read, never written), `--no-audio` (no `Audio` at all). `replay SESSION [--verify] --audio-log CSV`: the sim of the replay keeps its sound events, after each step
   `NullAudio.frame` runs on the replay clock (`tick * 1000 // 16`: the default speed, the journal has no speed) with a `PartyCamera` (480 px square view centred on the viewer's live units), **default settings** (the log must not depend on the user's file), the audio seed = the session seed, the music started with the map's zones. The CSV has two `#` header lines then the §7 columns. Hash, tick and `--verify` are identical with and without the option (tested).
 * **Measured.** 400 frames of map 32 with the dummy driver run at the same 7.0 s (60 fps cap) with and without audio; a `NullAudio` replay of 400 ticks adds a few rows (ambience one-shots, the select voice).
@@ -344,4 +344,4 @@ Files: `engine/backend_pygame/audio.py` (`NullAudio`, `Audio`, `MusicPlayer`, `w
 ## Open questions
 
 - Gapless track change at a track end (the next track is loaded on the end event); whether `Channel.set_volume(l, r)` of SDL_mixer reproduces DirectSound's pan law at the screen edge (both by ear).
-- The `0xb9` "Diplomacy changed" line: it needs the diplomacy matrix (relation words changing at run time) and script instant 10, both unbuilt. Answered and built this round: the cheat-code activation (sub 5; the one cipher code, [ui-layout 11.5](ui-layout.md)); sub 6 belongs to failed `#` commands (INFERRED), never to the code branch.
+- Answered and built this round: the cheat-code activation (sub 5; the one cipher code, [ui-layout 11.5](ui-layout.md)); sub 6 belongs to failed `#` commands (INFERRED), never to the code branch.

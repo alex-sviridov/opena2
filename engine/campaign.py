@@ -76,7 +76,14 @@ class CampaignGame:
         self.client_state = None            # what a loaded save kept of the client (`saves.ClientState`, nine `Hotkey` records, the slot text, the knowledge table): written back
         self.hotkeys = None                 # by `to_save`, None = the defaults (engine/savegame.py)
         self.description = ""
-        self.knowledge = None
+        self.knowledge = None               # `player+0x44`: the kill counts per unit type (0xa00 bytes), None = all zero; the missions count into it
+
+    def knowledge_view(self):
+        """The `ui.knowledge.Knowledge` of a mission over this campaign's own table: the kills of the mission are in the campaign (and its saves) at once,
+        as the server's `player+0x44` outlives the map."""
+        from engine.ui.knowledge import TABLE_SIZE, Knowledge
+        self.knowledge = bytearray((self.knowledge or b"").ljust(TABLE_SIZE, b"\0"))
+        return Knowledge(shared=self.knowledge)
 
     # --- snapshots (the session files of a campaign mission) -------------------------------------------------------------------------
 
@@ -87,7 +94,7 @@ class CampaignGame:
         import pickle
         return pickle.dumps({"camp": self.camp, "roster": self.roster, "gold": self.gold, "hero_deaths": self.hero_deaths, "kills_monsters": self.kills_monsters,
                              "kills_players": self.kills_players, "net_ids": self.net_ids, "difficulty": self.difficulty, "seed": self.seed, "mission": self.mission,
-                             "mercenaries": self.mercenaries})
+                             "mercenaries": self.mercenaries, "knowledge": bytes(self.knowledge or b"")})
 
     @classmethod
     def from_snapshot(cls, blob, install=None, assets=None):
@@ -97,6 +104,7 @@ class CampaignGame:
         g.camp, g.roster, g.gold, g.hero_deaths = d["camp"], d["roster"], d["gold"], d["hero_deaths"]
         g.kills_monsters, g.kills_players, g.net_ids = d["kills_monsters"], d["kills_players"], d["net_ids"]
         g.mission, g.mercenaries = d["mission"], d["mercenaries"]
+        g.knowledge = d.get("knowledge") or None
         return g
 
     # --- saved games (docs/engine/save.md L10c; engine/savegame.py) -------------------------------------------------------------------
@@ -147,7 +155,7 @@ class CampaignGame:
         spec = PT.HeroSpec(hero.attributes, hero.school, hero.name)
         self.roster = [PT.RosterEntry(MAIN_NUMBER, PT.START[key], True, self.net_ids.alloc(), None, spec)]
         self.gold = self.hero_deaths = self.kills_monsters = self.kills_players = 0
-        self.mission, self.mercenaries, self.log = None, {}, []
+        self.mission, self.mercenaries, self.log, self.knowledge = None, {}, [], None
         if visit:
             self.visit_towns()
         return self

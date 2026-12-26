@@ -1026,4 +1026,6 @@ def campaign_of(save, stream, world, assets, install, mission, given=None):
     game.mission = int(mission) if str(mission).isdigit() else None
     game.mercenaries = {}
     game.client_state, game.hotkeys, game.description = save.tail.state, list(save.tail.hotkeys), save.tail.description
+    table = next((p.table for p in stream.players if p.human), b"")
+    game.knowledge = table if any(table) else None
     return game

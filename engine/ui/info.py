@@ -12,6 +12,7 @@ from engine.sim import combat as combat_mod
 from engine.sim import combatstats
 from engine.sim import gear as gear_mod
 from engine.sim import xp as xp_mod
+from engine.sim.ai.perception import at_war
 
 from .knowledge import knowledge_id
 from .widgets import GOLD, ORANGE, SAGE
@@ -41,22 +42,8 @@ class Row:
 # --- who is shown ---------------------------------------------------------------------------------------------------------------
 
 def is_hostile(world, viewer, u):
-    """The unit's owner has relation bit 0 (war) toward the viewer (`FUN_0041e830`, INFERRED meaning)."""
-    p = world.players.get(u.owner)
-    return bool(u.owner != viewer and p and len(p.relations) >= viewer and p.relations[viewer - 1] & 1)
-
-
-def is_allied(world, viewer, u):
-    """`FUN_0041e860(owner)`: bit 8 of the viewer's client relation word for the owner (CONFIRMED; bit 8 = shares vision, the viewer's own
-    slot has it, sprites.md).  Mapping to the engine's words is INFERRED (DECISION): own, the viewer's vision bit `0x10` toward the owner,
-    or the owner's alliance bit 2 toward the viewer (the earlier J1 rule, kept)."""
-    if u.owner == viewer:
-        return True
-    me = world.players.get(viewer)
-    if me is not None and 0 < u.owner <= len(me.relations) and me.relations[u.owner - 1] & 0x10:
-        return True
-    p = world.players.get(u.owner)
-    return bool(p and len(p.relations) >= viewer and p.relations[viewer - 1] & 2)
+    """`FUN_0041e830(owner)` (CONFIRMED): bit 0 (war) of the viewer's own relation word toward the unit's owner (`FUN_00504e87` sends the viewer's row)."""
+    return u.owner != viewer and at_war(world, viewer, u.owner)
 
 
 def shown_unit(world, viewer, hover=None, modal=False):
@@ -121,7 +108,7 @@ def detail(world, viewer, u, know_all=False, knowledge=None):
     """Detail level `d` 0..7 (`FUN_0046aa1d` `0x46aa30`-`0x46aab5`, CONFIRMED): `knowledge[id] >> 1` for the unit's `+0x1dc` (0 when the id is 0 or
     >= 0xa00), then 7 when the owner's player id is 0, or `FUN_0041e860(owner)` holds (own / vision-sharing), or the cheat flag `0x62280c`
     (`know_all`).  `knowledge` is the viewer's `ui.knowledge.Knowledge` (None = nothing known)."""
-    if know_all or u.owner == 0 or is_allied(world, viewer, u):
+    if know_all or u.owner == 0 or world.shares_view(u.owner, viewer):
         return DETAIL_ALL
     return knowledge.level(knowledge_id(u)) if knowledge is not None else 0
 

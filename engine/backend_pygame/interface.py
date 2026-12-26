@@ -206,7 +206,7 @@ def quest_documents(fs):
     return [wrap(text, documents.PAGE[2], lambda t: measure(t, documents.FONT))]
 
 
-def make_game_ui(assets, layout, world, player_id=1, mission_id=None, trace=False, hero_name="Hero", messages=None):
+def make_game_ui(assets, layout, world, player_id=1, mission_id=None, trace=False, hero_name="Hero", messages=None, knowledge=None):
     """The `engine.ui.GameUi` of a game: main.txt, dialogs.txt, unitname.txt and the map's `mission<id>.txt` read from the install."""
     from allods2.common import as_fs
     from allods2.text import decode_text
@@ -221,7 +221,7 @@ def make_game_ui(assets, layout, world, player_id=1, mission_id=None, trace=Fals
             mission = None
     ui = GameUi(layout, world, player_id, MainText.load(fs), MainText.load(fs, "main/text/dialogs.txt"),
                   MainText.load(fs, "main/text/unitname.txt"), mission, trace, hero_name,
-                  messages if messages is not None else message_line(layout), wrap=font1_wrap(),
+                  messages if messages is not None else message_line(layout), knowledge=knowledge, wrap=font1_wrap(),
                   patch=MainText.load(fs, "patch/patch.txt"), building_names=MainText.load(fs, "main/text/building.txt"))
     ui.documents = quest_documents(fs)
     ui.measure = lambda text: measure(text, 1)

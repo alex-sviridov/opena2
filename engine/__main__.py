@@ -437,7 +437,8 @@ class PlaySession:
                          debug=self.debug, minimap=self.mm, ai=True, hero_name=a.hero_name,
                          mission_id=mission.group(1) if mission else None,
                          frame_hook=self.rec.frame, sim_hook=self.rec.attach, audio=audio, music_zones=map_music_zones(a),
-                         in_shell=self.in_shell, settings=self.settings, option_services=self.option_services, file_shell=self.file_shell)
+                         in_shell=self.in_shell, settings=self.settings, option_services=self.option_services, file_shell=self.file_shell,
+                         knowledge=getattr(a, "knowledge", None))
         self.exit = sim.ui.quit if getattr(sim, "ui", None) is not None else None
         self.reason = {"won": "victory", "lost": "defeat"}.get(triggers.result(world), "quit")
         if self.exit == "load":

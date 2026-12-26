@@ -14,7 +14,7 @@ from both places when answered).
 
 ## Combat and death
 
-- Audio K11 ([audio](engine/audio.md#open-questions), starting routines `FUN_0041da16`, `FUN_0041b311`): the `0xb9` diplomacy line (needs the run-time diplomacy matrix); by ear: the DirectSound pan law and the 74 % default against the real mixer, the exact gapless music switch.
+- Audio K11 ([audio](engine/audio.md#open-questions), starting routines `FUN_0041da16`, `FUN_0041b311`): by ear: the DirectSound pan law and the 74 % default against the real mixer, the exact gapless music switch.
 
 ## Campaign
 
@@ -47,7 +47,6 @@ from both places when answered).
 
 - Squad voice samples: see [audio](engine/audio.md).
 - Tips window of the mission message `0x45b` (`tips:`): the receiver builds it (rect (10, 20, 370, 188)); no install mission uses the tag, so not built (the town / shop / inn / chargen / new-game callers are all built). [ui-layout 11.5](engine/ui-layout.md#115-on-screen-messages)
-- Info-panel knowledge table: character-file load / write-back (`Knowledge(blob)` / `to_blob`) and the server's composition of the relation word whose bit 8 the client reads (`FUN_0041e860`, client side answered). [ui-layout](engine/ui-layout.md#open-questions) (`FUN_004ea6ab`)
 - Message list: quest-event lines (multiplayer only, no work).
 
 ## Rendering and engine

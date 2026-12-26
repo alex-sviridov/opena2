@@ -73,8 +73,8 @@ def unit_dots(geometry, world, colors):
     for u in (*world.units.values(), *world.corpses.values()):
         if u.hp <= -11:
             continue
-        if u.hidden and u.owner != world.fog_viewer:                        # `0x465f3f`: Invisibility effect 0x20 -> only when the viewer's word bit 8 for the owner
-            continue                                                        # (`FUN_0041e860`, `view+0x9cc`: the local player's record; own units only, vision.md)
+        if u.hidden and not world.shares_view(u.owner):                     # `0x465f3f`: Invisibility effect 0x20 -> only when the viewer's word bit 8 for the owner
+            continue                                                        # (`FUN_0041e860`, `view+0x9cc`: the local player's record)
         if fog is not None and not v.cell_in_sight(fog, u.x, u.y):          # `0x465f3f`: the four tiles must OR to 0xc000 (no ownership gate)
             continue
         box = dot_box(geometry, u.x, u.y)

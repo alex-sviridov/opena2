@@ -324,7 +324,7 @@ the path finder only when `DAT_0066832c == 0` (before the script state), recompi
 | 14 | u32 | `+0xa5c` | |
 | 15 | u32 | `+0x38` | player id |
 | 16 | u32 | `this` | old pointer (key for the load map, §6.4) |
-| 17 | 0xa00 bytes | `+0x44` | table (INFERRED 640 x u32) |
+| 17 | 0xa00 bytes | `+0x44` | the kill count per unit type id, one byte each, 0..14 (CONFIRMED, [ui-layout 11.1](../engine/ui-layout.md#111-unit-info-panel-window-7)) |
 | 18 | group list | `FUN_0052c3f3` on `player+0x28` | `u32 count`, per group `FUN_0052d932` (§6.7) |
 | 19 | 0x24 bytes | `FUN_00574656` (`FUN_005aa981(this, 0x24)`); INFERRED `this` = `player+0x34` (the 0x24-byte object the constructor creates) | statistics block |
 
@@ -628,7 +628,7 @@ Facts settled while building it (REA this round):
   `n` entry pairs are unknown (written 0 / empty).
 
 **Engine mapping (L10c, `engine/savegame.py`, `CampaignGame.to_save(description)` / `CampaignGame.from_save(save)`).** `to_save` -> `saves.SaveGame` (`.pack()` = the file); `from_save(SaveGame | bytes)`.
-* Stream: one human `Player` (name = main hero, `+0xa44` = difficulty, gold / kills / hero deaths with the xor / clamp rules, `+0x38` = the main hero's id, `+0x44` table = `CampaignGame.knowledge` (zeros), the `0x24`
+* Stream: one human `Player` (name = main hero, `+0xa44` = difficulty, gold / kills / hero deaths with the xor / clamp rules, `+0x38` = the main hero's id, `+0x44` table = `CampaignGame.knowledge` (the kill counts per unit type), the `0x24`
   block zeros), one `Group` holding the roster in list order, the unit container naming the same units. A human hero is a `Humanoid`: items as Item objects (equipment slots 1..12 = `Unit.equipment`, `+0x74` / `+0x78` =
   slots 1 / 2, the pack = `Unit.pack` + `pack_index`, `+0x1c`), spell book from `Unit.spellbook`, XP pools / best school in the `+0x23c` block, `+0x130` = pool sum, name `+0x80` (the template name when `Unit.name` is empty),
   `+0x14c` = hero number (low word of the packed field), `+0xc` = data.bin index of the template (`UnitType.index`), `+0xe` = unit type, `+0x4a` movement type, `+0x4b` = face | gender << 7.
@@ -640,7 +640,7 @@ Facts settled while building it (REA this round):
   so the file always holds explicit items; the loaded roster therefore has explicit loadouts (same combat stats, tested; the world dump differs only by the `gear` entry).
 * L10d additions (`engine/savegame.py`, [save-ui](../engine/save-ui.md)): `from_save(.., resume_location=True)` sets `camp.location` to the saved list position (the shell's load into the saved town's scene); `kind(save)` = "mission" iff `CurrentState/InBattle & 1` (CONFIRMED `FUN_0048c214`); `MissionSaveCodec` = the codec for mission-kind saves (L10e-B, 7.1).
 * Not kept (nothing in the stream names them): `kill_list`, `speed_mod`, the explicit-zero script variables, the list of mission times (only their sum, `times = [sum]`), `camp.location` (`None`; see above).
-  Not modelled by `CampaignGame`, kept raw / default: the 11 option words and the debug block (zeros), the player table (`knowledge`), the client tree (`CampaignGame.client_state`), the nine hotkeys (`hotkeys`), the slot text.
+  Not modelled by `CampaignGame`, kept raw / default: the 11 option words and the debug block (zeros), the client tree (`CampaignGame.client_state`), the nine hotkeys (`hotkeys`), the slot text.
 * Scenario block: variables <-> `Campaign.vars` (non-zero only), shop table row `town * 4 + block` <-> `Campaign.shop[town]` (towns with any non-zero value), available list <-> `Campaign.available` in order with the
   `(x, y, x, y)` rectangles from `Scenario.dll` (zeros without the install).
 * INFERRED (needs a real save to confirm): one human player and one group in a town save; `server+0x20` = 0; map name empty; the item vtable / `+0xc` choice; the layout of the `0x24` statistics block and the `+0x1c / +0x20` pack

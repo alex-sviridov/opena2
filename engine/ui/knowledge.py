@@ -2,7 +2,8 @@
 
 The exe keeps one byte per unit type id (0..0x9ff) per player (`player+0x44`, mirrored in the client at `+0x3f70`; it is the
 `0x55555555` settings chunk of the character file, saves.md 3.5).  A hero's kill of a unit of type `id` adds 1 to the byte while it is
-below 14 (`FUN_0052b459`, `0x52b87d`..); the panel's detail level is `byte >> 1`, 0..7.  No pygame, no world state: the table is fed from the
+below 14 (`FUN_0052b459`, `0x52b87d`..); the panel's detail level is `byte >> 1`, 0..7.  In single player the table lives with the player: across the
+missions and in `game%d.sav` (`CampaignGame.knowledge`).  No pygame, no world state: the table is fed from the
 sim's `Killed` fight-log entries."""
 
 TABLE_SIZE = 0xA00
@@ -23,8 +24,9 @@ def raw_id(server_id, human):
 class Knowledge:
     """`table[id]` bytes; `feed(world, player_id)` reads the new `Killed` entries of `world.fight_log` (read, not consumed)."""
 
-    def __init__(self, blob=None):
-        self.table = bytearray(TABLE_SIZE)
+    def __init__(self, blob=None, shared=None):
+        """`blob`: start values (copied); `shared`: a bytearray of `TABLE_SIZE` that is used itself."""
+        self.table = shared if shared is not None else bytearray(TABLE_SIZE)
         if blob:
             self.table[:len(blob)] = bytes(blob[:TABLE_SIZE])
         self._last = None               # the last log entry already counted (identity)

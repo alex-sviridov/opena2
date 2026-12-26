@@ -61,6 +61,8 @@ def test_unnamed_human_gets_the_type_line_and_the_mercenary_or_enemy_tag():
     a = {(x.text, x.y) for x in I.text_rows(w, o, TEXTS, NAMES, 1)}
     assert ("n3", 0x1C) in a and ("t54", 0x12) in a                  # unit type 3 line + Mercenary
     w.players[2].relations = (1, 0)                                  # war toward player 1
+    assert ("t54", 0x12) in {(x.text, x.y) for x in I.text_rows(w, o, TEXTS, NAMES, 1)}      # the owner's word does not count, the viewer's own does
+    w.players[1].relations = (0, 1)
     a = {(x.text, x.y) for x in I.text_rows(w, o, TEXTS, NAMES, 1)}
     assert ("t53", 0x12) in a and ("t54", 0x12) not in a             # Enemy (hostile, type < 0x40)
 

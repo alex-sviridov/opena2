@@ -12,7 +12,7 @@ from engine.ui import (CursorInput, CursorState, DebugFlags, Layout, MinimapPane
                        SelectionInput, bar, choose_cursor, choose_minimap_cursor, drain_no_way, level_up_messages, target_cell)
 from engine.ui.book import button_text as book_button_text, draw_views
 from engine.ui.pack import KIND_SLOT, button_text as pack_button_text, doll_tip
-from engine.ui.info import is_hero
+from engine.ui.info import is_hero, is_hostile
 from engine.ui.selection import band_lines, clip_to, drag_nonempty
 from engine.ui.widgets import info_button_rect
 from engine.ui.spellbook import auto_slot_mask, scroll_index, selection_item_mask, selection_slot_mask
@@ -69,11 +69,10 @@ def ensure_display(w, h):
 
 
 def hostile_to(world, viewer):
-    """`entity -> bool`: the owner of the unit or structure is at war with the viewer (relation bit 0, INFERRED; `FUN_0041e830` on the object's owner)."""
+    """`entity -> bool`: the viewer is at war with the owner of the unit or structure (bit 0 of the viewer's own word, `FUN_0041e830` at `0x4183cc`, CONFIRMED)."""
     def fn(e):
         o = world.units.get(e) or world.objects.get(e)
-        p = world.players.get(o.owner) if o else None
-        return bool(p and len(p.relations) >= viewer and p.relations[viewer - 1] & 1 and o.owner != viewer)
+        return o is not None and is_hostile(world, viewer, o)
     return fn
 
 
@@ -248,7 +247,7 @@ def party_option_commands(player_id, s, formation, retreat, autocast, always=Fal
 def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Allods 2", max_frames=None,
         assets=None, options=None, debug=None, minimap=None, player_id=PLAYER_ID, commands=(), ai=True,
         trace=False, hero_name="Hero", mission_id=None, frame_hook=None, sim_hook=None, audio=None, music_zones=(), in_shell=False,
-        settings=None, option_services=None, file_shell=None):
+        settings=None, option_services=None, file_shell=None, knowledge=None):
     """Accumulator main loop: fixed-step sim, variable-rate drawing.  Returns the `Simulation` when the window
     closes (or after `max_frames`, for tests).  `layout`: `Layout` of the window size (the camera is built from
     `layout.viewport`).  `ai`: the monsters think (docs/engine/ai.md; `--no-ai` of the CLI).  F1-F3 and Shift+F4/F5 toggle the debug overlays, F4-F12 are the spell shortcuts, Ctrl+H the health bars, Ctrl+F cycles the formation.
@@ -261,6 +260,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
     The interface is `engine.ui.GameUi` (docs/engine/ui-layout.md 11): ESC opens the menu (End Quest -> Exit leaves), the Pause key a notice
     window, TAB toggles the info panel's picture / text mode; while any dialog is open the loop skips `sim.step`, closes the tick block at resume (`TickClock.resume`: one tick, no burst), freezes the edge scroll and the world input, and keeps drawing.  Closing the window quits at once.  `trace`: the "No way" line (the
     exe's `-trace`), `hero_name`: the name of the player's heroes, `mission_id`: the `mission<id>.txt` of the story windows.
+    `knowledge`: the campaign's `ui.knowledge.Knowledge` (None = an empty one).
     `frame_hook(frame, ui, world)` runs at the start of every frame (a test hook); `sim_hook(sim)` gets the `Simulation` once built
     (the session recorder of `play`).  `audio`: a `backend_pygame.audio.Audio` (None = silent run; docs/engine/audio.md): the loop drains `World.sound_events`
     with the real camera and fog, feeds the issued commands to its Director, plays the UI sounds `GameUi` queues, starts the mission playlist (`music_zones` =
@@ -280,7 +280,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
     iface = Interface(layout, art)
     cursors = CursorSprites(fs)
     info_picture = info_picture_fn(assets)
-    ui = make_game_ui(assets, layout, world, player_id, mission_id, trace, hero_name)
+    ui = make_game_ui(assets, layout, world, player_id, mission_id, trace, hero_name, knowledge=knowledge)
     ui.doll_mask = lambda u: iface.panels.doll_mask(world, u)
     texts, messages = ui.main, ui.messages
     panel = MinimapPanel.from_layout(minimap.geometry, layout) if minimap else None

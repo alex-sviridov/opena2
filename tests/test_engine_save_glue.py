@@ -104,6 +104,7 @@ def test_the_real_shell_loop_saves_and_loads_headless(tmp_path, monkeypatch):
                 break
             yield []
         assert s.name == "game" and sim().world.tick == 0
+        assert sim().ui.knowledge.table is s.campaign.knowledge                # the mission counts into the campaign's table
         for _ in range(30):
             yield []
         for _ in range(6):                                                    # the mission's own story window (script message at tick 0) first
