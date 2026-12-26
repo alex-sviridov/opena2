@@ -206,7 +206,9 @@ CONFIRMED.
   0x1b and waits until the bit clears (`0x56dfca`): **the unit does nothing while stoned** (no step, no attack, no cast); the target score
   `FUN_005711ea` adds 0x7f (min 1) for a stoned target (`0x5713c7`); the idle mage checks Shield 27 (`0x56b390`) and the friend buffs
   (`FUN_0057a999`); the human caster scan `FUN_0056bc7b` bits 4 8 12 13 19 20 21 27; the flee tests `& 0xc` (bits 2, 3: never set, damage
-  effects are not listed: dead tests, INFERRED); the trigger effect check (`0x577872`); `FUN_0057a608` (bit 18; no caller: dead code).
+  effects are not listed: dead tests, INFERRED); the trigger effect check (`0x577872`); the selected spell 18 / 28 of a player's mage (`0x56b269`,
+  `0x56b2ef`: does the target, else another foe, lack the bit; [ai §12.8](ai.md)); `FUN_0057a608` (bit 18; no caller: dead code). **No sight or
+  pool code reads bit 18**: a stoned unit sees for its squad as before ([ai §4.2](ai.md)). "Scan range changed" is `0x40000` of `+0x150`.
 
 ## 8. Worked examples
 

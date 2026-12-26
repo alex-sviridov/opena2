@@ -200,6 +200,43 @@ def test_a_stoned_target_scores_0x7f_worse():
     assert ai.score(w, me, t) == s + 0x7F
 
 
+def _stone(w, u, ticks):
+    effects.apply(w, u, Effect(18, kind=16, flags=1, value=5, ticks=ticks))
+
+
+def test_a_stoned_member_still_sees_for_its_squad_and_acts_when_the_bit_clears():
+    """No scan of the exe reads bit 18 (A§4.2): the flood takes `+0xa5` alone (0x552c87), the pool floods every member."""
+    w = world()
+    scout = monster(w, 1, 20, 20, squad=1, scan=6)
+    mate = monster(w, 2, 18, 20, squad=1, scan=1)
+    foe = hero(w, 3, 25, 20)
+    foe.hp = foe.hp_max = 5000
+    before = ai.sight(w, 20, 20, scout.stats.get("scan_range"))
+    _stone(w, scout, 60)
+    assert ai.perception._scan_range(scout) == 6 and (25, 20) in before and (25, 20) not in ai.sight(w, 18, 20, 1)
+    sim = Simulation(w, ai=True)
+    run(sim, 40)
+    assert effects.active(scout, 18) and scout.ai.target == foe.id and mate.ai.target == foe.id    # both get the target ...
+    assert (scout.x, scout.y) == (20, 20) and (mate.x, mate.y) != (18, 20)                         # ... only the mate goes
+    run(sim, 60)
+    assert not effects.active(scout, 18) and (scout.x, scout.y) != (20, 20)
+
+
+def test_a_stoned_enemy_is_still_attacked_but_an_equal_one_is_preferred():
+    def target(ticks, second):
+        w = world()
+        m = monster(w, 1, 20, 20, squad=1)                  # faces east: both heroes are at the same distance and angle
+        first = hero(w, 2, 20, 17)
+        if second:
+            hero(w, 3, 20, 23)
+        if ticks:
+            _stone(w, first, ticks)
+        run(Simulation(w, ai=True), 10)
+        return w.units[m.ai.target].uid
+    assert target(500, False) == 2                          # alone: stays in the pool
+    assert target(0, True) == 2 and target(500, True) == 3  # the first of two equal ones, unless it is stoned
+
+
 # --- carriers (E§6) ----------------------------------------------------------------------------------------------------------------------
 
 def cast_unit(w, u, n, t, level=30):

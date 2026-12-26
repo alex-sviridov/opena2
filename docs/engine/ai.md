@@ -152,6 +152,18 @@ Unwritten `acc` entries are 0 (so a parent outside the map is dark). Radius on f
 shortens it, lower ground lengthens it (negative height step adds light). `FUN_00552929` is the variant without the +64 and is used by
 other callers (not the AI). The sight flood is the **only** vision rule: no facing cone, no fog, no per-owner map knowledge.
 
+### 4.2 Stone Curse and the sight (CONFIRMED; engine: the same, no special case)
+
+**No scan reads the Stone Curse bit.** `unit+0x144` bit 18 (`0x40000`) and the client update mask `unit+0x150`, where `0x40000` means "the scan range changed" (stat kind 19, `0x51db58`;
+read by the client send at `0x502662`), are two dwords; an older note mixed them up into a "scan-range clause".  The constant is tested on `+0x144` in four places: the brain tick
+(`0x56dd39`, `0x56dfda`), the score of a **candidate** (`0x5713d0`, §5) and the dead `FUN_0057a608` (`0x57a6ab`).  The flood `FUN_00552c28` takes its range from `+0xa5` alone (`0x552c87`), the pool
+`FUN_00571c4d` floods every member with no effect test, and the hostile lists `FUN_00567a16` / `567b2d` / `567c56` test only `0x1000`.  Stone Curse itself changes absorption and defence (effect kind 16),
+not `+0xa4`.  What follows from it:
+
+* A stoned member still **sees for its squad**: its mates get and attack an enemy that only it can see.  It gets a target and a mode in the group pass like the others (the pass runs outside
+  the brain tick) and acts on them when the bit clears (brain order 4 until then).
+* A stoned enemy stays in the pool and is attacked; it only scores 0x7f (under half a cell) worse, so an equal enemy that is not stoned is preferred.  The stand-ground score `FUN_005713f8` has no such term.
+
 ## 5. Target score `FUN_005711ea(me, cand)` (CONFIRMED, asm `0x5711ea`-`0x5713f5`)
 
 ```
@@ -166,7 +178,7 @@ score = d * 256 + ang
 pref 0 -> 0xffffff (not a target)
 pref 1 -> if size(me) < 2 and mind(me) >= 15: score += score >> 1          # worse for a clever small unit
 pref 4 -> if size(me) < 2 and mind(me) >= 15: score -= score >> 2          # better
-if cand.flags & 0x40000: score = max(score + 0x7f, 1)      # effect bit: engine has no effects yet
+if cand.flags & 0x40000: score = max(score + 0x7f, 1)      # 0x5713c7: Stone Curse on the candidate (effects.md §7); the pref 0 exit comes first
 ```
 
 The table values are *classes*, not weights: 0 = never a target (a melee walker or ghost never targets a flyer), 2 = plain, 1 = a 50 % worse score
@@ -255,7 +267,7 @@ the cell again (`brain+0xa`), so while the HP test holds the unit flees every 16
 * Deviations (all invisible in the 46 maps' normal play, none changes the rules above): an event-raised mode (§6.2) runs its body one tick later than the
   exe's direct call; (a go cell is passed raw, as the exe does: cell (0, 0) for a never-hit unit, §3); a target that
   disappears ends mode 5 (and an AI's mode 8) without stopping the unit (INFERRED, the exe's pointer); casters: §12.7, §12.8 (the human-owner scan
-  `FUN_0056bc7b`; the Teleport flee is built, 12.6); the scan-range clause of the effect bit `0x40000` (Stone Curse) is not modelled (`0x1000` hidden is: `Unit.hidden`, set by Invisibility); the difficulty tweak is implemented behind `World.from_map(difficulty=...)` (default 2 = off, section 10.1); the target flag `+0x4c & 8` test of `FUN_0056acc8` is not modelled (off-map units do not exist in the engine).
+  `FUN_0056bc7b`; the Teleport flee is built, 12.6); the hidden bit `0x1000` is `Unit.hidden` (set by Invisibility), Stone Curse has no part in the sight (4.2); the difficulty tweak is implemented behind `World.from_map(difficulty=...)` (default 2 = off, section 10.1); the target flag `+0x4c & 8` test of `FUN_0056acc8` is not modelled (off-map units do not exist in the engine).
 ### 10.1 Difficulty tweak (`FUN_00561bf9` `0x561e20`-`0x561f0b`, CONFIRMED)
 
 `[0x6044c4+0xd8]` is the game option "difficulty": the server ctor `0x4e97bf` stores **2**; the only setter is `0x493d80`, called from `FUN_004891d8` (`0x48972f`) with `selector + 1`. **Who reaches it in single player (CONFIRMED, REA)**: `FUN_004891d8` is not a lobby window but the main shell window's handler of message `0x44c` ("a child panel closed", dispatch `FUN_004852d8`, class vtable `0x5ce0d8`, ctor `0x481efc`; `this+0x5d8` = game kind: 2 = single player, 1 / 3 / 0 = network client / host / join). The server object (and so the option) is created only by `FUN_0048ab76` (ctor `0x4e957b` -> `0x4e97bf`, then `0x4eb356`), whose five callers are the game-kind starters: kind 2 by screen state `0x425` (`0x48c0e2`) and state `0x419` (`0x48db37`); kind 3 / 1 / 0 by `0x48f156` / `0x48f1e2` / `0x48ef1f` (network). **New game = state `0x425`** (loads `main\text\town.txt`, kind 2, selector `this+0x598 := 1`), then `FUN_0048f4e2` shows the setup panel `this+0x374` (resource `0x466`, class ctor `0x43270d`): name, option index `+0x208`, and **three radio buttons Easy / Medium / Hard** (`0x434fa1/0x434fdb/0x435014` write `+0x20c := 0/1/2`; their tooltips `0x437533` use main.txt lines 247..249 only when kind == 2; town.txt tip 9 says "select the easy level if you play for the first time"). OK on that panel copies the values (`0x4891d8` `this+0x374` branch: selector `FUN_00493ce0` -> `this+0x598`) and shows the confirm panel `this+0x36c` (`FUN_0048f3f0`); OK on `this+0x36c` with kind 2 runs `0x40d480`, `0x49183e`, the two option flags, **`if ([0x6044c4]) setter(this+0x598 + 1)`** and enters state `0x42e` (the game). So **the player chooses Easy (1) / Medium (2, preselected) / Hard (3) once, at the start of a new single-player game; every map of the campaign then uses it** (nothing re-creates the server between missions; the value is read per unit by `FUN_00561bf9`). **Load game = state `0x419`** (list dialog `this+0x13c`, OK `0x445`): `FUN_0048db37` makes a kind-2 server (default 2), then `FUN_004e9b95` reads the saved server state through `FUN_004ec732`, which restores `+0xd8` **only if the saved value is 1..3** (`0x4ecad4`-`0x4ecae9`), so the difficulty lives in the save file (written by `0x4ec8a1`) and is not asked again. Other paths (`0x444bcc`, class `0x44498d` with vtable `0x5cc438`) are dead code (no constructor call). Network host / join / lobby (kinds 0, 1, 3) reach the same panels but are out of scope. Mapping to the engine: `engine run MAP --difficulty 1|2|3` = Easy / Medium (default, no tweak) / Hard; there is no per-map difficulty and the map header does not carry one. It is not the map header: `field_88` is only the multiplayer advert level ([map.md](../formats/map.md)). The tweak runs only for units whose map flag `0x10` is clear (monsters; heroes take the other branch), when the mode is not 2 and settings `+0x74 == 0` (single-player map, `field_84 == 1`). Mode 1 (easy): max HP = trunc(template HP x 0.5 `0x5d1b00`), HP = max HP, brain `+0x44` (wimpy) `>>= 1`. Mode 3 (hard; the code branch is "else", so 0 would act the same, never stored): to-hit `+0xa6` and defence `+0xbe` += `0x32`, max HP = trunc(x 1.5 `0x5d1b08`). It scales the template value; a map HP override replaces it afterwards, and the monster recompute is additive so the +50 survives. Engine: `World.from_map(m, assets, difficulty=2)` (`DEFAULT_DIFFICULTY`), `Unit.tweak` (0 / 1 / 3), `combatstats.monster_stats(hard=)`, `ai.post_step` (wimpy). Default 2 changes nothing: no golden or hash moves. Not modelled: the client-side damage scaling (x0.5 easy / x1.5 hard, `FUN_00502019`) and the `[0x6044c4+0x174]` multiplayer filter.
@@ -264,7 +276,7 @@ the cell again (`brain+0xa`), so while the HP test holds the unit flees every 16
   loops; the pool is built from the spatial index (`world.units`) restricted to the group's visible cells, not by scanning all creatures. Results are identical.
 * RNG: the group pass draws `rand(-1..1)` at the first pass of each group (§3.5), in group creation order, and the caster draws of §12 (slot rolls,
   the mage's `rand(100)` and pick, the idle friend / spell picks) in member order inside the handlers; the look-around (§6.1) draws per tick.
-* Not modelled: the `0x40000` (Stone Curse) scan-range effect bit. The human-owner caster code
+* The human-owner caster code
   (`FUN_0056b059`, `FUN_0056bc7b`) is built (§12.8), the effects of the non-damage spells too ([effects](effects.md)). The other group orders are built ([§14.1](#141-implementation-and-the-asm-details-it-rests-on-confirmed-unless-marked)).
 
 ## 11. Tests and code
