@@ -120,6 +120,9 @@ def shell_golden(install):
     pages.draft.smoothing, pages.draft.game_speed = False, 7
     pages.event(Move(*opt_centre(pages, "lighting")))
     shotp("options_game_hover")
+    pages.event(Move(*opt_centre(pages, "autocast_mode")))
+    pages.update(500)
+    shotp("options_game_tooltip")
     pages = OptionsPages(texts, sh.size, Settings(), rec.services, "sound")
     shotp("options_sound")
     pages.event(Move(*opt_centre(pages, "play")))

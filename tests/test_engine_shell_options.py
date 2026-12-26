@@ -350,3 +350,126 @@ def test_party_options_persist_and_are_clamped(tmp_path):
     open(p, "w").write('{"formation": 9, "retreat": -3, "autocasting": 999, "tips": "no"}')
     t = S.load(p)
     assert (t.formation, t.retreat, t.autocasting, t.tips) == (2, 0, 0x3F, True)
+
+
+# -- tooltips (shell.md 5.1): the box of the shared mouse manager over the options windows ---------------------------------------------------
+
+class Lines:
+    """A text table whose line i is `<name>:<i>`, so the tests see which line a widget asks for."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def line(self, i):
+        return "%s:%x" % (self.name, i)
+
+
+def tip_page(page, playlist=("a.wav", "b.wav"), pointer=None):
+    rec = Recorder()
+    rec.playlist = list(playlist)
+    return OptionsPages({"dialogs": Lines("d"), "patch": Lines("p")}, (640, 480), S.Settings(), rec.services, page, pointer)
+
+
+def tips_of(pg):
+    return {w.key or w.text: pg.tooltip_text((pg.screen_rect(w).x + 2, pg.screen_rect(w).y + 2)) for w in pg.widgets()}
+
+
+def test_tooltip_lines_of_the_sound_options():
+    t = tips_of(tip_page("sound"))
+    assert {k: v for k, v in t.items() if v} == {"return": "d:8", "acknowledgement": "d:a5", "play": "d:d", "stop": "d:f", "music": "d:13", "sfx": "d:14", "speech": "d:15"}
+    pg = tip_page("sound")
+    f, (x, y, w, h) = pg.frame(), O.TRACKS
+    assert pg.tooltip_text((f.x + x, f.y + y)) == pg.tooltip_text((f.x + x + w - 1, f.y + y + h - 1)) == "d:b"
+    assert pg.tooltip_text((f.x + x + w + 4, f.y + y + 4)) == ""                      # the list's scroll bar is a widget without a text
+    t = tips_of(tip_page("sound", ()))                                                 # an empty playlist: the disabled widgets answer, with another line
+    assert t["play"] == t["stop"] == t["music"] == "d:4b" and t["sfx"] == "d:14"
+
+
+def test_tooltip_lines_of_the_game_options():
+    pg = tip_page("game")
+    assert {k: v for k, v in tips_of(pg).items() if v} == {"game_speed": "d:33", "formation": "d:3b", "retreat": "d:40", "autocast_mode": "d:ae"}
+    assert {pg.tooltip_text((pg.screen_rect(w).x + 2, pg.screen_rect(w).y + 2)) for w in pg.widgets() if w.key == "retreat"} == {"d:40"}   # one widget, three rows
+    assert widget(pg, "message_colours").text == "p:57"                                # `0x442227`: patch.txt, not dialogs.txt
+
+
+def tip_op(pg):
+    from engine.shell import Tooltip
+    ops = pg.scene().ops
+    assert not any(isinstance(o, Tooltip) for o in ops[:-1])
+    return ops[-1] if isinstance(ops[-1], Tooltip) else None
+
+
+def test_tooltip_timing_and_what_hides_it():
+    pg = tip_page("sound")
+    x, y = centre(pg, "sfx")
+    pg.update(1000)                                               # no pointer yet
+    pg.event(Move(x, y))
+    pg.update(499)
+    assert tip_op(pg) is None
+    pg.update(1)
+    tip = tip_op(pg)
+    assert tip.lines == ("d:14",) and (tip.x, tip.bottom) == (x, y) and tip.bottom - tip.y == 19
+    pg.event(Move(x + 1, y))
+    assert tip_op(pg) is None
+    for hide in (Press(x, y), Release(x, y), Key("tab")):         # `FUN_00427ea5`: the box goes, the clock does not restart
+        pg.event(Move(x + 1, y))
+        pg.event(Move(x, y))
+        pg.update(500)
+        assert tip_op(pg) is not None
+        pg.event(hide)
+        assert tip_op(pg) is None
+        pg.update(5000)
+        assert tip_op(pg) is None
+    pg.event(Move(x + 1, y))
+    pg.update(500)
+    pg.update(0x639C)
+    assert tip_op(pg) is None
+
+
+def test_tooltip_starts_from_the_pointer_at_the_opening_and_breaks_lines():
+    pos = centre(tip_page("game"), "autocast_mode")
+    pg = tip_page("game", pointer=pos)
+    pg.d = lambda i: "one#two"
+    pg.update(500)
+    assert tip_op(pg).lines == ("one", "two")
+
+
+def test_tooltip_texts_of_the_install():
+    pg, _ = make("game")
+    lines = pg.tooltip_text(centre(pg, "autocast_mode")).split("#")
+    assert len(lines) == 4 and all(lines) and pg.tooltip_text(centre(pg, "ok")) == "" and pg.tooltip_text(centre(pg, "shadows")) == ""
+    pg, _ = make("sound")
+    assert all(pg.tooltip_text(centre(pg, k)) for k in ("return", "acknowledgement", "play", "stop", "music", "sfx", "speech"))
+    assert TEXTS["tip_measure"]("Play") > 0 and TEXTS["tip_measure"].font is not None
+
+
+def test_the_town_scene_drives_the_tooltip_clock():
+    from types import SimpleNamespace
+    from engine.shell.town import TownScene
+    pg = tip_page("sound")
+    pg.event(Move(*centre(pg, "sfx")))
+    town = SimpleNamespace(dialog=None, options=pg, state=SimpleNamespace(advance=lambda dt: None), _sounds=lambda: None)
+    TownScene.update(town, 500)
+    assert tip_op(pg) is not None
+
+
+def test_run_options_shows_the_tooltip(monkeypatch):
+    from engine.backend_pygame import optionsview
+    from engine.shell import Tooltip
+    pygame.init()
+    screen = pygame.display.set_mode((640, 480))
+    pos = centre(tip_page("game"), "game_speed")
+    monkeypatch.setattr(pygame.mouse, "get_focused", lambda: True)
+    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: pos)
+    monkeypatch.setattr(pygame.time, "Clock", lambda: type("C", (), {"tick": lambda self, fps: 100})())
+    pygame.event.clear()
+    seen, real = [], optionsview.render_scene
+
+    def render(screen, scene, painter, clear):
+        seen.append(isinstance(scene.ops[-1], Tooltip))
+        real(screen, scene, painter, clear=clear)
+        if len(seen) == 6:
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
+    monkeypatch.setattr(optionsview, "render_scene", render)
+    result, closed = optionsview.run_options("game", screen, screen.copy(), S.Settings(), Recorder().services, as_fs(GFS))
+    assert (result, closed) == ("cancel", False) and seen[:6] == [False] * 4 + [True] * 2

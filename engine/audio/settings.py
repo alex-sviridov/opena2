@@ -31,7 +31,7 @@ class Settings:
     show_health: bool = False           # ShowAllHitPoints (client `+0xab8`)
     flying_damage: bool = True          # ShowFlyingHP (client `+0xabc`)
     tips: bool = True                   # TipsMode `0x622774` (default 1): the tips windows of the shell (`shell/tipswin.py`)
-    message_colours: bool = False       # MessageColors `0x622818` (the Game Options check "Join", Ctrl+C): the alternative colour tables (`ui/orders.py` `MessageLine.alternative`)
+    message_colours: bool = False       # MessageColors `0x622818` (the Game Options check "Alt. message colors", Ctrl+C): the alternative colour tables (`ui/orders.py` `MessageLine.alternative`)
     acknowledgement: bool = True        # Acknowledgement `0x622778` (default 1, ctor `0x441318`): the order and selection voices (`FUN_0041da16`)
     formation: int = 1                  # Formation Mode `0x62275c`: 0 off, 1 auto (default, CONFIRMED ctor `0x402db0` view+0xab0), 2 on
     retreat: int = 0                    # Retreat Mode `0x622760`: 0 never (default, CONFIRMED client ctor `0x402db0` view+0xab4), 1 low health, 2 medium

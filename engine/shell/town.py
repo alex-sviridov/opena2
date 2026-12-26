@@ -298,7 +298,7 @@ class TownScene(Screen):
         if out[0] == "close":
             self.menu = None
         elif out[0] == "sound":                             # `0x422` (`0x485bf3`: allowed in a running game in town)
-            self.options = OptionsPages(load_texts(self.shell.fs), self.shell.size, self.shell.settings, self.shell.services, SOUND)
+            self.options = OptionsPages(load_texts(self.shell.fs), self.shell.size, self.shell.settings, self.shell.services, SOUND, self.shell.mouse)
         elif out[0] in ("save", "load"):                    # `0x41a` / `0x418`: the window replaces the menu; closing it resumes the scene (`FUN_004891d8`, +0x140 / +0x13c)
             from .saveload import LoadDialog, SaveDialog
             self.menu = None
@@ -373,6 +373,8 @@ class TownScene(Screen):
     def update(self, dt_ms):
         if self.dialog is not None:
             self.dialog.update(dt_ms)
+        if self.options is not None:
+            self.options.update(dt_ms)
         self.state.advance(dt_ms)
         self._sounds()
         return None

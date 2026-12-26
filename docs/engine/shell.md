@@ -191,8 +191,8 @@ unless `patch`):
 | check | (0x28, 0xe8) | `patch[0x36]` Object animations | `0x5f17ec` |
 | check | (0x118, 0x29)-(0x1f0, 0x41) | `[0x39]` Show Health | ShowAllHitPoints (client `+0xab8`) |
 | check | (0x118, 0x45) | `[0x4e]` Display damage points | ShowFlyingHP (client `+0xabc`) |
-| check | (0x118, 0x61) | `[0x9c]` Tips (kind 2) | TipsMode `0x622774` |
-| check | (0x118, 0x7d) | `[0x57]` "Join" (the registry name is MessageColors) | `0x622818` |
+| check | (0x118, 0x61) | `[0x9c]` Tips when `game+0x5d8 == 2`, else `[0xaf]` Names & Clans on `0x62278c` (`0x442100`; 2 = single player, INFERRED: only Tips built) | TipsMode `0x622774` |
+| check | (0x118, 0x7d) | `patch[0x57]` "Alt. message colors" (**CONFIRMED** `0x442227`, string object `0x621878` = `patch.txt`; registry name MessageColors) | `0x622818` |
 | label + 3 checks | (0x118, 0x9a), (0x118, 0xb0 / 0xcc / 0xe8) | `[0xa6]` AutoCast for units: `[0xa7..0xa9]` Own / Allies / Neutral | bits 1 / 2 / 4 of `0x62277c` |
 | 3 radio groups | (0x28, 0x120)-(0xd0, 0x168), (0xd0, ..)-(0x178, ..), (0x178, ..)-(0x220, ..) | Formation Mode `[0x3a]` Off / Auto / On (items `[0x3c..0x3e]`); Retreat Mode `[0x3f]` Never / Low / Medium (`[0x41..0x43]`); AutoCast mode `[0xaa]` Minimum / Average / Maximum (`[0xab..0xad]`): the radio's value = the item index 0 / 1 / 2 (class `0x44efe0`, vtable `0x5ccd78`, paint `0x4d7e04`; caption labels (l, 0x108, w, 0x18) above each group rect; **CONFIRMED**) | Formation = view `+0xab0` (default 1 = Auto), Retreat = view `+0xab4` (default 0 = Never) (`0x44153a` points `0x62275c` / `0x622760` at them, ctor `0x402db0`), AutoCast mode = bits `0x10` / `0x20` of `0x62277c` |
 | buttons | **CONFIRMED `0x442c7e-0x442d18`**: top = bottom of the last widget (the AutoCast-mode radio, id `0x8d`: `0x168`) + 8 = `0x170`, height `0x18`; OK x `W/7 .. 3W/7`, Cancel `4W/7 .. 6W/7`, W = the dialog width (584: 83..250, 333..500); `0x4d55cb` buttons, font1, ids `0xa` / `0xb` | `[0]` Ok (`0x445`, flag `0x10` = default, `0x442db6`), `[1]` Cancel (`0x446`) | |
@@ -204,11 +204,24 @@ AutoCasting `0x19`, Shadows / Lighting / Animation 1, GameSpeed 4. The window is
 **Sound Options** (message `0x422`, `0x43cacb(1, 100, 0x1e, 0x280, 0x1c2, ...)` = 540x420 -> **488x360** at (76, 60), handler `0x43d8a7`, opens only when a sound device exists): title `[7]`; label `[0x8f]` Tracks (0x28, 0x3c), left aligned; track list (id 3,
 (0x28, 0x50)-(`w' - 0x40`, 0xaa), font1, 4 rows of 19) = the current playlist with the titles of `main/text/tunes.txt` (`<file>=<title>`, map `0x622618`; a missing title is empty, INFERRED), its scroll bar on the right; row 0 is selected at the start, a press only selects (a double click `0x444` has no case); check `[0xa5]` Acknowledgments (0x28, 0xbe)-(0xfc, 0xd6), registry `Acknowledgement`, default 1: 0 silences the order and selection voices (`0x41da50`); buttons Play `[0xc]` (0x28, 0x100)-(0x8c, 0x118) = message `0x477` (`MusicEnabled := 1`, plays the
 selected track; the current track goes on), Stop `[0xe]` (0x96, 0x100)-(0xfc, 0x118) = `0x478` (fades, a second press during the fade cuts it; `MusicEnabled := 0`), Return `[0]` (0x28, 0x122)-(0xfc, 0x13a) = `0x476`; right column x 0x102 .. `w' - 0x28`: label `[0x10]` Music volume (y 0xaf) +
-slider id 6 (y 0xbe..0xd6), `[0x11]` SFX volume (0xe0) + slider 7 (0xf0..0x108), `[0x12]` Speech volume (0x113) + slider 8 (0x122..0x13a); the three labels are centred (flag 2). Tooltips: list `[0xb]`, Play `[0xd]`, Stop `[0xf]`, Return `[8]`. Play, Stop and the music slider are disabled when there is no music device or the playlist is empty.
+slider id 6 (y 0xbe..0xd6), `[0x11]` SFX volume (0xe0) + slider 7 (0xf0..0x108), `[0x12]` Speech volume (0x113) + slider 8 (0x122..0x13a); the three labels are centred (flag 2). Tooltips: below. Play, Stop and the music slider are disabled when there is no music device or the playlist is empty.
 **Keyboard:** the first focus is Return, then in Tab order Acknowledgments, the list, Play, Stop, the three sliders; links: Play / Stop Up - Acknowledgments, Play / Stop Down - Return, Play Right - Stop, slider to slider vertically, Speech Left - Return; a focused slider takes Left / Right as steps (`0x4db76a`). The "Random Order" widget `[9]` is handled but never built.
 **Sliders act live** (message `0x46e`: id 6 sets the music volume, 7 `0x622698`, 8 `0x6226a0`) and **Cancel does not revert them** (there is no Cancel button); releasing a slider sends `0x474`: id 7 selects `sfx[100]` (`0x420eb0(100)`) and plays it at the SFX volume (`0x45aa2f`, priority `0xdc`), id 8 plays **whatever sample is current** at the speech volume without selecting one
 (CONFIRMED `0x43d8a4`; so after an SFX test it is the same sword sample, INFERRED; the engine plays nothing for the speech release). **ESC** (slot `0x6c` `FUN_004dc595`, vtable `0x5cbcb0`, handler `0x43d8a4`) falls to the default `FUN_004dc2b0(0x446)` = close; the Return button (`0x476`) first stores the Acknowledgments check and then closes with `0x445`; Play (`0x477`) sets `MusicEnabled`, plays the selected track and Stop (`0x478`) stops (fade 2000 / 8000 on device kind 1). Slider position -> mB: `mB = trunc(-R * ((pos - R) / R)^2)` (`0x45b3a3`), inverse `pos = trunc(R - R * sqrt(-mB / R))` (`0x45b36e`); the engine keeps the K11
 percent scale ([audio §6](audio.md)).
+
+**Tooltips of both windows (CONFIRMED, builders `0x4417fa` / `0x43cb0d`).** Both classes and all their widgets use the generic slot 5 `0x4d43b5` (the widget's own string `+0x3c`), set by the last constructor argument (button `0x4d5470`, slider `0x4da54d`, list `0x4d82f8`, check `0x44ee70`, radio `0x44efe0`). `dialogs.txt` lines:
+
+| Sound Options widget | line | Game Options widget | line |
+|---|---|---|---|
+| Return | `0x08` "Return to Game" | Game Speed slider | `0x33` |
+| Acknowledgments check | `0xa5` (= its caption) | Formation Mode group | `0x3b` |
+| track list (not its scroll bar) | `0x0b` "Select track" | Retreat Mode group | `0x40` |
+| Play / Stop | `0x0d` / `0x0f` | AutoCast mode group | `0xae`, four lines (`#` breaks) |
+| Music / SFX / Speech slider | `0x13` / `0x14` / `0x15` | every check box, the labels | none (0 passed) |
+| title, labels | none | Ok / Cancel | none (`0x61b25c` / `0x61b260`: zero-filled data without a writer) |
+
+A radio group is one widget (one text for its three rows). The hook ignores the enabled flag, so a disabled widget answers too: with no music device Play, Stop and the Music slider get `0x17` "Music is not available.", then with an empty playlist `0x4b` "Music options are not available now" (set last, so it wins). Delay, box, font and colours are the shared ones ([ui-layout 11.6b](ui-layout.md)); nothing turns them off here (enable flag, same section). The box goes with a pointer move, after 25.5 s, and **with every mouse button or key message** (`FUN_00427ea5` at the end of the main window's handlers: `0x484a76` WM_KEYDOWN, `0x48521c` WM_KEYUP, `0x48509b` / `0x485291` the SYSKEY pair, `0x4852d8` cases `0x201`-`0x206`); that does not reset the clock, so it comes back only after a move. Engine: `OptionsPages.tooltip_text` / `update(dt_ms)`, driven by `optionsview.run_options` and the town scene; DECISIONs: the clock starts at the opening of the window, a missing music device counts as an empty playlist (`0x4b`), key releases are not seen.
 
 **Game speed** (`0x48bfaa`, jump table `0x48c0be`): 0..8, default 4; ticks per second `{8, 10, 12, 14, 16, 20, 24, 28, 32}`, period `1000 / rate` integer ms `{125, 100, 83, 71, 62, 50, 41, 35, 31}` (the table of
 [simulation](simulation.md) section 2); the change re-bases the tick clock.
@@ -246,9 +259,9 @@ The radio look is CONFIRMED (above). Game Options OK also takes effect in the ru
 | `music_enabled` | Play / Stop | `Audio.music_track`: Play opens the selected track of the current playlist. DECISION: pygame cannot undo a fade, so Play after Stop restarts the track from its beginning |
 | `acknowledgement` (on) | Acknowledgments | the order voices (`AudioDirector.command`); stored by Return / Enter only, ESC leaves it |
 | `formation` 0..2 (1), `retreat` 0..2 (0), `autocasting` (`0x19`) | the three radio groups (Formation Off / Auto / On, Retreat Never / Low / Medium, AutoCast mode Minimum / Average / Maximum = `0` / `0x10` / `0x30`, CONFIRMED) and the three AutoCast checks (bits 1 / 2 / 4) | `window.run` sends `SetFormation` / `SetRetreatMode` / `SetAutoCast` (messages `0x46` sub 2 / 1 / 3) at the start for the values that differ from the game's and after Game Options OK; Ctrl+W / Ctrl+U now send theirs too |
-| `tips` (on), `message_colours` (off) | Tips, "Join" (MessageColors) | the shell's tips windows (`tipswin.py`) and the one of a mission dialogue (`tips:`); the alternative colour tables of the message list (`MessageLine.alternative`) |
+| `tips` (on), `message_colours` (off) | Tips, Alt. message colors (MessageColors) | the shell's tips windows (`tipswin.py`) and the one of a mission dialogue (`tips:`); the alternative colour tables of the message list (`MessageLine.alternative`) |
 
-Game Options **apply on OK** (the draft is a copy; Cancel, ESC and leaving discard it), OK saves the file. Not built: the tooltips of the options windows. A game started from the shell reads the file at its start; a change
+Game Options **apply on OK** (the draft is a copy; Cancel, ESC and leaving discard it), OK saves the file. Both windows have the original's tooltips (5.1). A game started from the shell reads the file at its start; a change
 made later affects the next game.
 
 ## 6. Videos (CONFIRMED: headers read from `video.res`; `movies.res` holds only shop / inn bitmap animations)

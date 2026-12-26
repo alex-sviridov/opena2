@@ -29,11 +29,11 @@ def run_options(page, screen, backdrop, settings, services, fs, painter=None, cu
     """Run the `page` ("game" / "sound") window until it closes; returns `(result, closed)`: `result` ok / cancel / return, `closed` True when the OS window was closed meanwhile."""
     painter = painter or Painter(fs)
     cursors = cursors or CursorSprites(fs)
-    pages = OptionsPages(load_texts(fs), screen.get_size(), settings, services, page)
+    pages = OptionsPages(load_texts(fs), screen.get_size(), settings, services, page, pygame.mouse.get_pos() if pygame.mouse.get_focused() else None)
     clock = pygame.time.Clock()
     closed = False
     while not pages.done:
-        clock.tick(60)
+        dt = clock.tick(60)
         for ev in pygame.event.get():
             if ev.type == pygame.QUIT:
                 closed = True
@@ -44,6 +44,7 @@ def run_options(page, screen, backdrop, settings, services, fs, painter=None, cu
             se = to_shell_event(ev)
             if se is not None:
                 pages.event(se)
+        pages.update(dt)                                    # the tooltip's hover clock
         screen.blit(backdrop, (0, 0))
         render_scene(screen, pages.scene(), painter, clear=False)
         draw_cursor(screen, cursors, CursorState.DEFAULT, pygame.mouse.get_pos() if pygame.mouse.get_focused() else None, pygame.time.get_ticks())

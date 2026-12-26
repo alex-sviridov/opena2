@@ -59,7 +59,7 @@ Rect coordinates for the keeper: `0x4bb2c4` subtracts the panel's own rect origi
 | portrait itself | none other than the doll-layer rule | |
 
 ## 4. When NO tooltip appears (summary)
-- Shop not yet loaded (`window+0x148 == 0`); a modal dialog (`mode & 8`), manager enable flag `+0xa0 == 0` (cleared while a modal window opens).
+- Shop not yet loaded (`window+0x148 == 0`); a modal dialog (`mode & 8`), manager enable flag `+0xa0 == 0` (cleared while a full-screen window loads; [ui-layout 11.6b](ui-layout.md)).
 - An item is on the cursor: stock, table, pack and info panel are silent (the keeper panel is not gated).
 - Empty stock / table / pack cell; null-template item.
 - Buttons panel (all four buttons, all towns).

@@ -2,11 +2,14 @@
 `0x422`; CONFIRMED `FUN_004852d8` `0x485cc4`: Game Options only while `game+0x404 == 1`, Sound Options in a mission or a running game in town (`0x485bf3`): the main
 menu has no way to them, so the shell has no options screen).  `OptionsPages` is the component: one page at a time, `game` or `sound`, no screen of its own.
 
-* Game Options (`FUN_004417fa`): every widget of the original at its dialog-relative rect (L2 added Tips, Join, the AutoCast checks and the three radio groups); **OK applies** (and saves),
+* Game Options (`FUN_004417fa`): every widget of the original at its dialog-relative rect (L2 added Tips, Alt. message colors, the AutoCast checks and the three radio groups); **OK applies** (and saves),
   Cancel / ESC discards (`FUN_00442e8b`);
 * Sound Options (`FUN_0043cacb`): the track list (the current playlist, titles from `tunes.txt`), Play (the selected track) / Stop, the Acknowledgments check (the order and
   selection voices; stored by the Return button only) and the three volume sliders; the sliders act **live and are not reverted** by leaving (CONFIRMED), the file is written when
   the page is left; releasing the SFX slider plays the test sound `sfx[100]`.
+
+Both windows show the shared tooltip box (`TIPS`, shell.md 5.1): the mouse manager asks the deepest widget under the pointer after 500 ms, a disabled one too; the hosts drive
+`update(dt_ms)` with their frame time and `scene()` draws the box last.
 
 Frame sizes follow `FUN_004dc4fc` (`w' = ((w - 8) / 0x60) * 0x60 + 8`, `h' = ((h - 0x68) / 0x40) * 0x40 + 0x68`, centred on the real screen).
 Not built (listed in shell.md 5.3): the Random Order widget (the exe never builds it) and the volume ranges of the exe (the engine's sliders are the K11 percent scale)."""
@@ -18,10 +21,11 @@ from allods2.common import as_fs
 
 from engine.ui.layout import Rect
 from engine.ui.orders import MainText
+from engine.ui.tooltip import TooltipTimer
 
 from .events import Key, Move, Press, Release, Wheel
 from .listbox import BTN, SCRLBARS, SHADOW, Focus, Fonts, SlotList, list_key, list_ops
-from .scene import Button, Frame, Scene, Shade, Sprite, Text
+from .scene import Button, Frame, Scene, Shade, Sprite, Text, Tooltip
 
 UI_SOUND = 2                                    # `click`: the dialog text buttons' press (audio.md 2.4)
 SLIDER_TEST = 100                               # `sfx[100]` (`0x420eb0(100)`), the slider test sample
@@ -39,7 +43,12 @@ RADIO_ROW, RADIO_TOP = 24, 0x120                # the row pitch = the height of 
 RADIO_CAPTION_TOP, RADIO_CAPTION_H = 0x108, 0x18
 BITS = {"autocast_own": 1, "autocast_allies": 2, "autocast_neutral": 4}     # `0x62277c` bits of the "AutoCast for units" checks
 MODE_BITS = (0, 0x10, 0x30)                     # the AutoCast-mode radio: Minimum / Average / Maximum (CONFIRMED OK handler `0x442e8b`: value 1 ORs 0x18, 2 ORs 0x38 onto the start value 8; init: 0x20 -> 2, else 0x10 -> 1)
-NOT_BUILT = ()                                  # every Game Options widget of the original is built since L2 (Tips and Join are stored only, shell.md 5.3)
+NOT_BUILT = ()                                  # every Game Options widget of the original is built since L2 (shell.md 5.3)
+# `dialogs.txt` line of each widget's tooltip = the last constructor argument (builders `0x4417fa`, `0x43cb0d`); the check boxes of the Game Options, its Ok / Cancel, every label and the
+# list's scroll bar have none.  A radio group is one widget, so its three rows share the text.
+TIPS = {"game_speed": 0x33, "formation": 0x3B, "retreat": 0x40, "autocast_mode": 0xAE,
+        "return": 0x08, "acknowledgement": 0xA5, "play": 0x0D, "stop": 0x0F, "music": 0x13, "sfx": 0x14, "speech": 0x15}
+LIST_TIP, NO_MUSIC_TIP = 0x0B, 0x4B             # the track list; Play / Stop / Music with an empty playlist (`0x43d0c3`..: "Music options are not available now")
 SPEED_MAX = 8
 PERCENT = 100
 
@@ -61,12 +70,31 @@ class W:
 
 
 def load_texts(fs):
-    """`dialogs.txt` and `patch.txt` as `MainText` (empty lines without a file system), and what the track list needs: "tunes" and "fonts"."""
+    """`dialogs.txt` and `patch.txt` as `MainText` (empty lines without a file system), and what the track list needs: "tunes", "fonts" and "tip_measure" (font2)."""
     if fs is None:
-        return {"dialogs": MainText(), "patch": MainText(), "tunes": {}, "fonts": Fonts(None)}
+        return {"dialogs": MainText(), "patch": MainText(), "tunes": {}, "fonts": Fonts(None), "tip_measure": Font2(None)}
     fs = as_fs(fs)
     t = {n: MainText.load(fs, p) for n, p in (("dialogs", "main/text/dialogs.txt"), ("patch", "patch/patch.txt"))}
-    return {**t, "tunes": load_tunes(fs), "fonts": Fonts(fs)}
+    return {**t, "tunes": load_tunes(fs), "fonts": Fonts(fs), "tip_measure": Font2(fs)}
+
+
+class Font2:
+    """The tooltip font's measure (font2, loaded at the first tooltip); 7 px per character without an install."""
+
+    def __init__(self, fs):
+        self.fs, self.font = fs, None
+
+    def __call__(self, text):
+        if self.font is None and self.fs is not None:
+            from allods2.graphics import Font
+            try:
+                self.font = Font.load("graphics/font2/font2", self.fs)
+            except Exception:                           # noqa: BLE001  no font (synthetic file systems)
+                self.fs = None
+        if self.font is None:
+            return 7 * len(text)
+        from allods2.graphics.font import font_bytes
+        return self.font.measure(font_bytes(text))
 
 
 def load_tunes(fs):
@@ -80,12 +108,13 @@ def load_tunes(fs):
 
 class OptionsPages(Focus):
     """One options window at a time over a screen of `size`; `done` is set when it closes (`result`: ok / cancel / return).  `settings` is edited in place
-    (the game page through a draft); `services` supplies `sound`, `apply_settings` (live values), `save_settings`, `tracks` (the current playlist) and `music_track`."""
+    (the game page through a draft); `services` supplies `sound`, `apply_settings` (live values), `save_settings`, `tracks` (the current playlist) and `music_track`.
+    `pointer` = where the mouse already is when the window opens (the hover clock starts at the opening, DECISION)."""
     links = {("play", "up"): "acknowledgement", ("stop", "up"): "acknowledgement", ("acknowledgement", "down"): "play",       # `0x43d25d`-`0x43d302`, `0x43d82c`-`0x43d881`
              ("play", "down"): "return", ("stop", "down"): "return", ("return", "up"): "play", ("play", "right"): "stop", ("stop", "left"): "play",
              ("return", "right"): "speech", ("music", "down"): "sfx", ("sfx", "down"): "speech", ("sfx", "up"): "music", ("speech", "up"): "sfx"}
 
-    def __init__(self, texts, size, settings, services, page=GAME):
+    def __init__(self, texts, size, settings, services, page=GAME, pointer=None):
         self.texts, self.size, self.settings, self.services = texts, size, settings, services
         self.page = page
         self.draft = copy.copy(settings) if page == GAME else None
@@ -99,6 +128,9 @@ class OptionsPages(Focus):
         paths = (services.tracks() or ()) if page == SOUND else ()
         self.tracks = SlotList(TRACKS, [tunes.get(p.rsplit("/", 1)[-1].lower(), "") for p in paths])      # row 0 is selected, not the playing track (`+0x6c` = 0)
         self.focus = "return" if page == SOUND else None        # the first child the builder adds
+        self.tip_timer = TooltipTimer()
+        self.pointer = pointer
+        self.tip_timer.moved(pointer)
 
     def d(self, i):
         return self.texts["dialogs"].line(i)
@@ -127,7 +159,7 @@ class OptionsPages(Focus):
                   W("check", (0x118, 0x29, 0xD8, 0x18), self.d(0x39), "show_health"),
                   W("check", (0x118, 0x45, 0xD8, 0x18), self.d(0x4E), "flying_damage"),
                   W("check", (0x118, 0x61, 0xD8, 0x18), self.d(0x9C), "tips"),
-                  W("check", (0x118, 0x7D, 0xD8, 0x18), self.d(0x57), "message_colours"),
+                  W("check", (0x118, 0x7D, 0xD8, 0x18), self.p(0x57), "message_colours"),
                   W("label", (0x118, 0x9A, 0xD8, 0x14), self.d(0xA6)),
                   W("check", (0x118, 0xB0, 0xD8, 0x18), self.d(0xA7), "autocast_own"),
                   W("check", (0x118, 0xCC, 0xD8, 0x18), self.d(0xA8), "autocast_allies"),
@@ -259,8 +291,34 @@ class OptionsPages(Focus):
             self.services.save_settings(self.settings)
         self.done, self.result = True, result
 
+    # -- tooltips (`FUN_004268c4`, `FUN_004d42e8`, vtable `+0x14`) ----------------------------------------------------------------------
+    def tooltip_text(self, pos):
+        """The text of the widget under `pos`, "" when it has none.  No test of the enabled flag: the disabled music widgets explain themselves."""
+        x, y = pos
+        if self.page == SOUND:
+            f, (tx, ty, tw, th) = self.frame(), TRACKS
+            if Rect(f.x + tx, f.y + ty, tw, th).contains(x, y):
+                return self.d(LIST_TIP)
+        for w in self.widgets():
+            if w.key and self.screen_rect(w).contains(x, y):
+                return self.d(TIPS[w.key] if self.enabled(w) else NO_MUSIC_TIP) if w.key in TIPS else ""
+        return ""
+
+    def update(self, dt_ms):
+        """The mouse manager's frame: `dt_ms` of frame time (the game itself is frozen under the window)."""
+        self.tip_timer.update(dt_ms, self.pointer, self.tooltip_text, self.texts.get("tip_measure") or Font2(None), self.size)
+
+    def tooltip_op(self):
+        tip = self.tip_timer.tip
+        return [Tooltip(tip.lines, tip.x, tip.y, tip.right, tip.bottom)] if tip is not None else []
+
     # -- events --------------------------------------------------------------------------------------------------------------------
     def event(self, ev):
+        if isinstance(ev, (Move, Press, Release)):
+            self.pointer = (ev.x, ev.y)
+            self.tip_timer.moved(self.pointer)
+        if isinstance(ev, (Press, Release, Key)):
+            self.tip_timer.hide()                         # every button / key message ends in `FUN_00427ea5`; the clock runs on, so the box returns only after a move
         if isinstance(ev, Move):
             self.hot = self.at(ev.x, ev.y)
             self.focus_move(ev.x, ev.y)
@@ -371,4 +429,4 @@ class OptionsPages(Focus):
                     ops.append(Shade(r.x - 1, r.y - 1, r.w + 2, r.h + 2, DISABLED))
         if self.page == SOUND:
             ops += list_ops(self.tracks, self.fonts, f.x + TRACKS[0], f.y + TRACKS[1], *TRACKS[2:], self.focus == "list")
-        return Scene(ops, cursor=True)
+        return Scene(ops + self.tooltip_op(), cursor=True)
