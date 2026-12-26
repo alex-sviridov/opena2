@@ -317,3 +317,79 @@ def test_a_stream_only_load_still_reaches_the_objective():
     state.engine = b""
     lm = M.world_from_save(S.SaveGame(save.stream, save.tail.with_state(state)).pack(), a)
     assert O.run("86", GFS, world=lm.world)["result"] == "won"
+
+
+# --- the effective words and the bonus accumulators (saves.md 6.12) ----------------------------------------------------------------------------------
+
+def geared_world():
+    """A mission world whose first hero wears its loadout with attribute, skill, speed and protection modifiers and runs under Haste."""
+    from dataclasses import replace
+    from engine.sim import gear
+    w, a, _ = fight()
+    h = next(u for u in w.units.values() if w.players[u.owner].human and u.human)
+    assert gear.ensure_loadout(w, h)
+    slots = gear.slots_of(h)
+    k = min(slots)
+    slots[k] = replace(slots[k], mods=slots[k].mods + ((2, 7, 0), (3, 4, 0)))
+    gear._store(h, slots)
+    gear.recompute(w, h)
+    return w, a, h
+
+
+def stream_unit(st, u):
+    return next(x for p in st.players for x in p.units if 0x6000 + x.base.d08 == u.id)
+
+
+def without_blob(save):
+    state = save.tail.state
+    state.engine = b""
+    return S.SaveGame(save.stream, save.tail.with_state(state)).pack()
+
+
+@needs_data
+def test_a_human_is_stored_with_effective_words_and_its_bonuses_apart():
+    import struct
+    from allods2.formats import progression as prog
+    from allods2.formats import serverblocks as B
+    from engine import savegame
+    from engine.sim import combatstats, follow, movement
+    from engine.sim.combat import combat_stats
+    w, a, h = geared_world()
+    st = combat_stats(w, h)
+    base = tuple(prog.attributes(h.stats))
+    assert st.attrs != base                                                     # the modifiers do change an attribute
+    x = stream_unit(SS.ServerStream.parse(M.world_to_save(w).stream), h)
+    assert tuple(x.words[0:4]) == st.attrs and struct.unpack_from("<4b", x.blk_d4) == tuple(e - b for e, b in zip(st.attrs, base))
+    assert struct.unpack_from("<6h", x.blk_a6, 2) == savegame.effective_skills(h.skills, st.skill_bonus)
+    assert struct.unpack_from("<6h", x.blk_114, 2) == tuple(h.skills)
+    assert x.words[4] == movement.unit_speed(h) and x.w_a0 == follow.mana_reserve(h) == 95 * h.mana_max // 100
+    assert x.w_a4 & 0xFFFF == combatstats.human_sight_word(h, st)
+    more = B.BLK_BE.decode(x.blk_d4[B.BLK_D4_ARMOUR:])
+    assert (more["defence"], more["absorb"]) == (st.block_bonus.defence, st.block_bonus.absorb)
+    d4 = B.BLK_D4.decode(x.blk_d4)
+    assert (d4["tohit_bonus"], d4["dmg_min_bonus"], d4["dmg_max_bonus"]) == st.attack_bonus[:3]
+
+
+@needs_data
+def test_equipment_and_haste_count_once_after_a_load_through_the_stream():
+    from allods2.formats import progression as prog
+    from engine.sim import effects as FX, movement
+    from engine.sim.combat import combat_stats
+    w, a, h = geared_world()
+    e = W.Effect(900, 6, 1, 5, 500)
+    h.effects.append(e)
+    FX._switch(w, h, e, 1)
+    before = combat_stats(w, h)
+    v = M.world_from_save(without_blob(M.world_to_save(w)), a).world.units[h.id]
+    after = combat_stats(w, v) if v.combat is None else v.combat
+    assert tuple(prog.attributes(v.stats)) == tuple(prog.attributes(h.stats)) and v.skills == h.skills
+    assert (after.attrs, after.record, after.block) == (before.attrs, before.record, before.block)
+    assert movement.unit_speed(v) == movement.unit_speed(h) and v.fx.speed == h.fx.speed
+
+
+@needs_data
+def test_the_player_words_of_a_mission_save():
+    w, a, _ = fight()
+    for p in SS.ServerStream.parse(M.world_to_save(w).stream).players:
+        human = w.players[p.w04].human
+        assert (p.w30, p.b41, p.d_a50, p.d_a5c) == (1 << (p.w04 & 15) if human else 0, int(human), 0, 95)

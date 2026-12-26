@@ -310,18 +310,18 @@ the path finder only when `DAT_0066832c == 0` (before the script state), recompi
 | Order | Type | Field | Meaning |
 |---|---|---|---|
 | 1 | CString | `+0x18` | player name |
-| 2 | u16 | `+4` | |
-| 3 | u32 | `+8` | |
-| 4 | 8 bytes | `+0x10` | |
-| 5 | u8 | `+0xa44` | |
-| 6 | u32 | `+0x2c` | |
-| 7 | u16 | `+0x30` (load copies to `+0x32`) | |
+| 2 | u16 | `+4` | slot id |
+| 3 | u32 | `+8` | colour (constructor 1) |
+| 4 | 8 bytes | `+0x10` | the map record's flags and money |
+| 5 | u8 | `+0xa44` | difficulty |
+| 6 | u32 | `+0x2c` | 1 = computer-controlled |
+| 7 | u16 | `+0x30` (load copies to `+0x32`) | the player's own sight bit: `1 << (abs(id) & 15)` for a human, 0 for a computer player (CONFIRMED `0x5166c4`-`0x516790`); `+0x32` = this bit with those of the players sharing vision |
 | 8 | u32 | `+0x3c` XOR `0x5c073f4d` | gold ([§6.3](#63-the-client-tail-confirmed-fun_0048dc9f-writes-fun_0048c2e9-reads-from-offset-4--0x100)) |
-| 9, 10 | u8, u8 | `+0x40`, `+0x41` | |
+| 9, 10 | u8, u8 | `+0x40`, `+0x41` | death code; `+0x41` = 1 once the player has entered the mission (CONFIRMED: set at `0x4f2109`, reached only from the client's message `0x4f7ea3`-`0x4f7ee4`, so humans only; cleared at the mission end `0x4ec22a`, so 0 in a town save) |
 | 11 | u32 | `+0xa48` XOR `0x5c073f4d` | second protected value |
-| 12 | u32 | `+0xa50` | |
+| 12 | u32 | `+0xa50` | server-tick mark (constructor 0): once above 0 and past, the player pass `0x516369` takes the player's units off the map (CONFIRMED). Set at `0x50f9c5` (a unit of type `0x42`; the condition's meaning INFERRED), `0x505dc4`, `0x516184`. The engine keeps 0 |
 | 13 | u16, u16 | `+0xa54`, `+0xa4c` | stored clamped to `0x7fff`; loaded as ints |
-| 14 | u32 | `+0xa5c` | |
+| 14 | u32 | `+0xa5c` | mana reserve percent (constructor 95); unit `+0xa0 = max mana * it / 100` (CONFIRMED) |
 | 15 | u32 | `+0x38` | player id |
 | 16 | u32 | `this` | old pointer (key for the load map, §6.4) |
 | 17 | 0xa00 bytes | `+0x44` | the kill count per unit type id, one byte each, 0..14 (CONFIRMED, [ui-layout 11.1](../engine/ui-layout.md#111-unit-info-panel-window-7)) |
@@ -559,8 +559,11 @@ carriers, walls or flights from them: the effect object, the spell number and th
   `d5c` = `+0x5c` target object (state `0xd`; a pointer key remapped on load), `b60 / b61` = target cell (state `0xe`). `d64` = `+0x64`: the carrier / Spell object pointer of a cast or, for an armed melee swing, the weapon's `castSpell` number copied at the end of the wind-up (`0x50f41e`, together with `+0x68` = the weapon and state := `0xd`);
   the engine writes 0 (INFERRED harmless: a swing in progress with a weapon spell resumes as a plain swing). `d40` = last attacker, `d44`: no reader decoded (the engine's wrapper word, DECISION).
 * **Attack block `+0xa6` (0x18):** `+0` s16 to-hit, `+2 + 2k` six skills, `+0xe` / `+0xf` physical min / spread (`+0xb4` / `+0xb5`), `+0x10` kind, `+0x11` / `+0x12` second part, `+0x13` / `+0x14` / `+0x15` elemental min / spread / element (`+0xb9..+0xbb`).
-  **Armour block `+0xbe` (0x16):** s16 defence, s16 absorption, six s16 protections (`+0xc2 + 2k`, phys never read), six u8 resistances (`+0xce + k`). **Bonus accumulators `+0xd4` (0x40):** u8 x4 attribute running totals, s16 speed `+0xd8`, max HP `+0xdc`, HP regen % `+0xde`, max mana `+0xe0`, mana regen % `+0xe2`, scan x 256 `+0xe4`, to-hit `+0xe6`, six skill words `+0xe8`,
-  u8 damage min / max `+0xf4 / +0xf5`, elemental min / max / element `+0xf9..+0xfb`, a second armour block `+0xfe` (the equipped items' sum). The loader keeps all of them as stored (it recomputes nothing: the original reads the block for combat), so the engine writes the numbers its combat code uses (a zero armour block would give every loaded unit no defence). Not written (zeros): the attribute running totals, the damage / elemental bonuses and the item armour block `+0xfe` of the accumulators (the engine keeps them inside `CombatStats` only as sums).
+  **Armour block `+0xbe` (0x16):** s16 defence, s16 absorption, six s16 protections (`+0xc2 + 2k`, phys never read), six u8 resistances (`+0xce + k`). **Bonus accumulators `+0xd4` (0x40):** s8 x4 attribute bonuses, s16 speed `+0xd8`, max HP `+0xdc`, HP regen % `+0xde`, max mana `+0xe0`, mana regen % `+0xe2`, scan x 256 `+0xe4`, to-hit `+0xe6`, six skill words `+0xe8`,
+  u8 damage min / max `+0xf4 / +0xf5`, elemental min / max / element `+0xf9..+0xfb`, a second armour block `+0xfe` (the equipped items' sum). The loader keeps all of them as stored (it recomputes nothing: the original reads the block for combat), so the engine writes the numbers its combat code uses (a zero armour block would give every loaded unit no defence).
+  **The unit's words are the effective values, the bonuses included (CONFIRMED):** the merge `0x5113e7` adds `+0xd8` to the speed `+0x8c`, `+0xda` to the capacity `+0x92`, `+0xdc` to max HP `+0x96`, `+0xe0` to max mana `+0x9c`, `+0xe4` to the sight word `+0xa4`, the block `+0xe6` to the attack block `+0xa6` and the block `+0xfe` to the armour block `+0xbe`;
+  the recompute `0x51366b` leaves in `+0x84..+0x8a` the attributes with their signed bonus bytes, and in `+0xa8 + 2k` (k = 1..5, `0x513c48`-`0x513da1`) `clamp(+0x116 + 2k, 0..100) + bonus +0xe8 + 2k`: `+0x116 + 2k` holds the base skill, and the general skill (k = 0) gets no bonus.
+  The engine writes them all (`missionsave.unit_object`, `savegame.hero_unit`) and takes the base values back as word - bonus byte and from `+0x116` (`savegame.base_attributes`, `base_skills`), so the equipment counts once after loading an original save. A monster's spell protections sit in its `+0xfe` block only (never merged).
 
 **Load fix-ups of raw pointers (CONFIRMED vtable slot 9, `Unit` `0x52cef7`, `Humanoid` `0x52cf7a`, called through the unit container's slot 1 after the load).** The raw mover / brain blocks hold process pointers, remapped through the old-pointer map (`FUN_005a11e9`; a missing key keeps the old value):
 mover `+0x7c` (`FUN_00559681`); brain `+0xc, +0x10, +0x18, +0x20, +0x28, +0x30, +0x68` (`FUN_00576d00`); unit `+0x40, +0x44, +0x5c, +0x64, +0x68` (`FUN_005432c0` / `FUN_00546550` / `FUN_00546590`). A writer therefore stores a unit's `Base.ptr` key (any unique non-zero value) in each pointer that must survive and 0 otherwise.
@@ -613,7 +616,7 @@ Facts settled while building it (REA this round):
 * **Object base (CONFIRMED `FUN_0052cf8d`, `FUN_0054ffd1`)**: the first `0xc` raw bytes are the object's **Position** (6.12; this entry's earlier "vtable, `+4`, `+8`" reading was wrong), then the listed fields. Town saves still write the old `raw12(VT_*, id, d08)` bytes there (inert for a placed hero, INFERRED).
 * **Item (CONFIRMED `FUN_0052d65a`, `FUN_005241bf`, `FUN_00544160`)**: `+0x40` is the 16-bit item code (the `.a2c` code), `+0x42` the stack count, `+0x1c` the price, `+8 != 0` the "new" mark
   (the net writer sets flag `0x40` and clears it), the effects list at `+0x20` (Effect: kind `+0x3c` = the data.bin stat id, flags `+0x3d`, `+0x40` u32 = `a | b << 8` for kinds 44-48, `a | charges << 16` for castSpell 41,
-  as the wire bytes `+0x40 / +0x41 / +0x42`). `+0xc` is an index into a table of `0x44`-byte records (`FUN_00439e30`; INFERRED the data.bin class record index, written `code & 31` / special `code & 0xff`).
+  as the wire bytes `+0x40 / +0x41 / +0x42`). `+0xc` is an index into a table of `0x44`-byte records (`FUN_00439e30`): the class record index, written `code & 31` / special `code & 0xff`. `+0x45` = quality, `+0x46` = material (CONFIRMED `FUN_00544120`: code = `+0x46 << 12 | class << 8 | +0x45 << 5 | +0xc`). `+0x47`: only the serialiser touches it (whole listing searched), written 0.
 * **Spell book (CONFIRMED `FUN_0051c29e`)**: a CArray indexed by the spell number (`SetAt(n, spell)`); the stream writes `GetSize` and the elements `1 .. GetSize-1`, null for an unknown spell, so the
   `.a2c` spell mask is the set of non-null elements (`Spellbook.mask`, `from_mask`). Spell object: u8 spell number (`+8`), u8 `+9`, u8 `+0xa`, u16 `+0xc`, u32 `this`.
 * **Unit order re-checked (CONFIRMED `FUN_0052c618`)**: the 14 u16 are `+0x84 .. +0x9e` in offset order (body, reaction, mind, spirit, speed, `+0x8e`, `+0x90`, `+0x92`, HP, max HP, `+0x98`, mana, max mana, `+0x9e`),
@@ -669,7 +672,7 @@ Auto-saves (shell): `game9999.sav` = `Shell.mission_start_save` after the sessio
 ## Open questions
 
 * **L10e-B, VERIFY IN GAME:** (a) the group `+0x1c` tags and the unit `+0x44` wrapper word (DECISIONs the exe never reads as such). The engine side is settled headlessly: `tests/test_engine_missionsave.py` (`test_resume_equals_no_save_in_a_fight`, `test_every_campaign_map_resumes_exactly`) compares save -> load -> N ticks with an uninterrupted run on the full state, and the words do no harm there; only the exe reading them is open; (b) a mission save made by the original loads here (the derived path) and resumes plausibly (party, map, script values, fog).
-* Still open after 6.12: player and item field meanings (6.6, 6.9); the item armour block `+0xfe` and the damage / elemental bonuses of a unit's accumulators (zeros written). **Narrowed (CONFIRMED, REA):** the end of the load branch calls `FUN_0055c420`, which only calls `FUN_0055b96d`, a bare `ret`: no repair pass runs there, so the cell records' carrier slot pointers (60-byte value read raw by `FUN_0055fff0`) stay as saved; whether another routine rewrites them stays untraced (the engine rebuilds the cell slots itself, 7.1).
+* Still open after 6.12: the cell records' carrier slot pointers. **Narrowed (CONFIRMED, REA):** the end of the load branch calls `FUN_0055c420`, which only calls `FUN_0055b96d`, a bare `ret`: no repair pass runs there, so the cell records' carrier slot pointers (60-byte value read raw by `FUN_0055fff0`) stay as saved; whether another routine rewrites them stays untraced (the engine rebuilds the cell slots itself, 7.1).
 * No original `game%d.sav` exists in the install (`samples/allods2_en_gog` holds only `famehall.dat`), so the INFERRED parts of 7 / 7.1 can be settled only against a save the user makes in the original.
-* L10c INFERRED items (7, "Engine mapping"): the player / group set of a town save, the derived unit blocks (mover, brain, bonus accumulators), the Item `+0xc` index, the `0x24` player block, the pack `+0x20` word; VERIFY IN GAME: save a town in the original, parse it with `parse_save` + `ServerStream.parse`, compare with `to_save`.
+* L10c INFERRED items (7, "Engine mapping"): the player / group set of a town save, the derived unit blocks (mover, brain), the `0x24` player block, the pack `+0x20` word; VERIFY IN GAME: save a town in the original, parse it with `parse_save` + `ServerStream.parse`, compare with `to_save`.
 

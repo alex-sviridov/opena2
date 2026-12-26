@@ -91,6 +91,9 @@ class CombatStats:
     skill_bonus: tuple = (0,) * 6   # bonus words +0xe8 + 2k, added to the school skills 1..5 by the recompute
     load: int = 0               # +0x90 equipped weight + half the pack's
     capacity: int = 1           # +0x92 Body * 10 + 1
+    # the accumulators the merge added to the two blocks (only a save needs them apart: engine/missionsave.py)
+    attack_bonus: tuple = (0,) * 6      # +0xe6 to-hit, +0xf4 / +0xf5 damage min / spread, +0xf9 / +0xfa / +0xfb elemental min / spread / element
+    block_bonus: ArmourBlock = field(default_factory=ArmourBlock)       # +0xfe
 
 
 class _Bonus:
@@ -199,6 +202,12 @@ def _equip_armour(bonus, item, human=False, mage=False):
     _apply_effects(bonus, item.effects, human, mage)
 
 
+def _keep_bonus(st, bonus):
+    """The merged accumulators, for the save's bonus words."""
+    st.attack_bonus = (bonus.tohit, bonus.dmin, bonus.dmax, bonus.elo, bonus.esp, bonus.elem)
+    st.block_bonus = bonus.block
+
+
 def _merge(rec, block, bonus):
     """`FUN_005113e7`: `FUN_00515a6c` (attack bonus block into the record) and `FUN_00515617` (armour bonus block)."""
     rec.skill = s16(rec.skill + bonus.tohit)
@@ -264,6 +273,7 @@ def monster_stats(t, items=None, hard=False):
     rec.kind = bonus.kind
     st.range = 1 + bonus.range
     st.weapon_weight, st.has_weapon, st.weapon_spell = bonus.weight, bonus.weapon, bonus.weapon_spell
+    _keep_bonus(st, bonus)
     if hard:                                        # difficulty mode 3 (`0x561ea6`): words +0xa6 and +0xbe += 0x32; the merge is additive
         rec.skill = s16(rec.skill + HARD_BONUS)
         block.defence = s16(block.defence + HARD_BONUS)
@@ -359,6 +369,7 @@ def human_stats(t, items=None, skills=None, fx=None, gear=None, load=0):
                      attrs=(body, reaction, mind, spirit), hp_bonus=bonus.hp, mana_bonus=bonus.mana,
                      speed_bonus=bonus.speed, scan_bonus=bonus.scan,
                      skill_bonus=tuple(bonus.skill), load=s16(equipped_weight + load), capacity=body * 10 + 1)
+    _keep_bonus(st, bonus)
     return st
 
 

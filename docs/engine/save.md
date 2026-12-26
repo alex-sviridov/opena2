@@ -155,4 +155,4 @@ Tools: `python -m engine save-info FILE` (what the file is, what could not be ty
 
 * L10e-B DECISIONs to confirm with a real save (VERIFY IN GAME, saves.md 7.1): the group `+0x1c` tags and the unit `+0x44` wrapper word; which of the exe's unsaved runner counters (stage / stage2 / passes) matter.
 
-* Field meanings still open (saves.md 6.12 list: the item armour block of the accumulators);  whether REA can drive `allods2.exe` to produce a real save (would turn INFERRED into CONFIRMED).
+* Whether REA can drive `allods2.exe` to produce a real save (would turn INFERRED into CONFIRMED).

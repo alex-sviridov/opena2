@@ -142,6 +142,10 @@ def test_effect_value_mapping_matches_the_a2c_records():
     obj = SG.item_object(it, None, 0x99, lambda c=iter(range(1, 99)): next(c))
     assert [e.value for e in obj.effects] == [5 | 20 << 16, 2 | 3 << 8] and obj.base.d08 == 1 and obj.base.d1c == 600 and obj.base.link == 0x99
     assert SG.stored_item(obj) == it
+    obj = SG.item_object(S.Item(0x3000 | 2 << 8 | 5 << 5 | 7, 1), None, 0, lambda: 1)
+    assert (obj.b45, obj.b46, obj.b47) == (5, 3, 0)                     # quality, material; nothing in the exe uses `+0x47`
+    obj = SG.item_object(S.Item(0xEE5, 1), None, 0, lambda: 1)
+    assert (obj.b45, obj.b46) == (0, 0)                                  # class 14: the low byte is the index
     assert SG.item_object(S.Item(0, 0), None, 0, lambda: 1) is None and SG.stored_item(None) == SG.gear.EMPTY
 
 
@@ -237,6 +241,7 @@ def test_hero_fields_go_to_the_unit_offsets():
     pools = struct.unpack("<6I", u.hum.block)
     assert pools[0] == 3 and sum(pools[1:]) == u.d130
     assert struct.unpack_from("<6h", u.blk_a6, 2)[3] == 20                 # school 3 skill 20 (the creation call)
+    assert (st.players[0].w30, st.players[0].b41, st.players[0].d_a5c) == (1 << (st.players[0].w04 & 15), 0, 95)      # not in a mission
     assert u.pack is not None and u.pack.d1c == 0x7FFF and u.mover[:2] == b"\x40\x40" and u.brain[0x71] == 1
 
 
@@ -253,7 +258,7 @@ def test_hero_entry_inverts_hero_unit_for_bonuses_pack_and_book():
     g = new_game()
     e = g.roster[0]
     s = SG.hero_state(g, e)
-    s.attr_bonus, s.skill_bonus, s.spellbook, s.auto_spell = (1, 0, 2, 0), (0, 3, 0, 0, 0, 1), 0b1010, 3
+    s.attr_bonus, s.skill_bonus, s.spellbook, s.auto_spell = (1, 0, -2, 0), (0, 3, 0, 0, 0, -1), 0b1010, 3
     s.wimpy_hp, s.withdraw_hp = 30, 10
     s.pack = (S.Item(0xE05, 3), S.Item(0x305, 1, 450, ((41, 5, 20),), True))
     s.pack_index = 1
@@ -262,6 +267,10 @@ def test_hero_entry_inverts_hero_unit_for_bonuses_pack_and_book():
     e2 = PT.RosterEntry(e.number, e.server_id, True, e.net_id, s)
     types = IndexedTypes()
     u = SG.hero_unit(g, e2, s, None, 1, lambda c=iter(range(0x100, 0x9999, 0x10)): next(c))
+    base = [s.stats.fields[k] for k in PT.ATTRS]
+    assert u.words[:4] == (base[0] + 1, base[1], base[2] - 2, base[3]) and u.blk_d4[:4] == b"\1\0\xfe\0"      # effective words, signed bonus bytes
+    assert struct.unpack_from("<6h", u.blk_114, 2) == tuple(s.skills) and struct.unpack_from("<h", u.blk_a6, 4)[0] == min(max(s.skills[1], 0), 100) + 3
+    assert u.w_a0 == 95 * s.mana_max // 100
     back = SG.hero_entry(u, types).state
     for k in ("skills", "xp", "best_school", "hp_max", "mana_max", "spellbook", "pack", "pack_index", "skill_bonus", "attr_bonus", "auto_spell", "wimpy_hp", "withdraw_hp",
               "type_id", "face", "move_type", "carried", "carried_mods"):

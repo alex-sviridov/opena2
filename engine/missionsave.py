@@ -390,10 +390,20 @@ def _combat_of(world, u):
             u.combat = None
 
 
+def _armour_bytes(blk):
+    """An `ArmourBlock` as its 0x16 bytes (the unit's `+0xbe`, the bonus copy `+0xfe`)."""
+    if blk is None:
+        return B.BLK_BE.encode()
+    return B.BLK_BE.encode(defence=_s16(blk.defence), absorb=_s16(blk.absorb), **{"prot%d" % k: _s16(v) for k, v in enumerate(blk.prot)},
+                           **{"res%d" % k: v & 0xFF for k, v in enumerate(blk.res)})
+
+
 def unit_object(world, u, out, table, owner_ptr, off_map=False):
     """The stream `Unit` / `Humanoid` of an engine unit (field map: `serverblocks.UNIT_MAP`; saves.md 7 "L10e-B")."""
-    from engine import party as PT
-    from engine.sim import effects as FX
+    from engine import party as PT, savegame
+    from engine.sim import combatstats, effects as FX, movement
+    from engine.sim.ai import perception
+    from engine.sim.follow import mana_reserve
     m = u.mover
     mover = B.MOVER.encode(
         facing=u.facing, target_facing=m.target_facing if m.target_facing is not None else u.facing, b05=0x41, b08=5,
@@ -418,24 +428,38 @@ def unit_object(world, u, out, table, owner_ptr, off_map=False):
     skills = tuple(u.skills) if u.skills else (0,) * 6
     st = _combat_of(world, u)
     rec, blk = (st.record, st.block) if st is not None else (None, None)
-    a6 = struct.pack("<h6h", rec.skill if rec else 0, *skills).ljust(0x18, b"\0")
+    sk_bonus = st.skill_bonus if st is not None else (0,) * 6
+    a6 = struct.pack("<h6h", rec.skill if rec else 0, *savegame.effective_skills(skills, sk_bonus)).ljust(0x18, b"\0")
     if rec is not None:
         a6 = B.BLK_A6.set(a6, dmg_lo=rec.lo & 0xFF, dmg_sp=rec.sp & 0xFF, kind=rec.kind & 0xFF, dmg_lo2=rec.lo2 & 0xFF, dmg_sp2=rec.sp2 & 0xFF,
                           elem_lo=rec.elo & 0xFF, elem_sp=rec.esp & 0xFF, elem=rec.elem & 0xFF)
-    b114 = bytearray(0x18)
-    for k in range(1, 6):
-        struct.pack_into("<H", b114, 4 + 2 * (k - 1), skills[k])
+    b114 = struct.pack("<2x6h", *skills).ljust(0x18, b"\0")
     d4 = dict(hp_regen_bonus=u.fx.hp_regen & 0xFFFF, mana_regen_bonus=u.fx.mana_regen & 0xFFFF)
     if st is not None:
-        d4.update(speed_bonus=_s16(st.speed_bonus), hp_max_bonus=_s16(st.hp_bonus), mana_max_bonus=_s16(st.mana_bonus), scan_bonus=_s16(st.scan_bonus << 8))
+        own = u.fx if u.human else W.EffectStats()      # a human's spell effects sit in the bonus words, a monster's in the words themselves (effects.md 5)
+        d4.update(speed_bonus=_s16(st.speed_bonus + own.speed), hp_max_bonus=_s16(st.hp_bonus), mana_max_bonus=_s16(st.mana_bonus),
+                  scan_bonus=_s16((st.scan_bonus + own.scan) << 8))
+        d4.update(zip(("tohit_bonus", "dmg_min_bonus", "dmg_max_bonus", "elem_min_bonus", "elem_max_bonus", "elem_bonus"), st.attack_bonus))
         d4.update({"skill_bonus%d" % k: _s16(v) for k, v in enumerate(st.skill_bonus)})
-    bd4 = B.BLK_D4.encode(**d4)
-    be = B.BLK_BE.encode(**({"defence": _s16(blk.defence), "absorb": _s16(blk.absorb), **{"prot%d" % k: _s16(v) for k, v in enumerate(blk.prot)},
-                             **{"res%d" % k: v & 0xFF for k, v in enumerate(blk.res)}} if blk is not None else {}))
+    bd4 = bytearray(B.BLK_D4.encode(**d4))
+    be = _armour_bytes(blk)
+    if st is not None:
+        more = st.block_bonus.copy()
+        if not u.human:                         # a monster's protection effects stay in the bonus block, never merged (effects.md 5)
+            more.prot = [a + b for a, b in zip(more.prot, u.fx.prot)]
+        bd4[B.BLK_D4_ARMOUR:] = _armour_bytes(more)
     attrs = (0, 0, 0, 0)
     if u.human and u.stats is not None:
         from allods2.formats import progression as prog
-        attrs = tuple(prog.attributes(u.stats))
+        attrs = base = tuple(prog.attributes(u.stats))
+        if st is not None and st.attrs is not None:             # the effective values, the equipment's part apart in the bonus bytes
+            attrs = st.attrs
+            bd4[0:4] = savegame.signed_bytes(a - b for a, b in zip(attrs, base))
+    sight = 0
+    if u.human and st is not None and st.attrs is not None:
+        sight = combatstats.human_sight_word(u, st)
+    elif not u.human and u.stats is not None:
+        sight = perception._scan_range(u, world) << 8
     uptr = out.unit[u.id]
     items_in = list(u.equipment) + [None] * SS.SLOTS
     slots = [_item_obj(it, table, uptr, out) for it in items_in[:SS.SLOTS]] if u.human else [None] * SS.SLOTS
@@ -463,14 +487,14 @@ def unit_object(world, u, out, table, owner_ptr, off_map=False):
     obj = SS.Unit(
         base=SS.Base(B.position_raw(u.x, u.y, u.sub_x, u.sub_y), u.net_id, tpl_index, _s(u.type_id), u.uid, 0, 0, uptr, owner_ptr),
         effects=_effect_objs(u.effects, out, uptr), list1c8=[pack_cell(c) for c in m.static_path], list1e4=[pack_cell(c) for c in u.path],
-        blk_a6=a6, blk_be=be, blk_114=bytes(b114), blk_d4=bd4, mover=mover, brain=bytes(brain), brain_list=[pack_cell(c) for c in u.patrol],
+        blk_a6=a6, blk_be=be, blk_114=b114, blk_d4=bytes(bd4), mover=mover, brain=bytes(brain), brain_list=[pack_cell(c) for c in u.patrol],
         b49=1, b4a=u.move_type & 0xFF, b4b=u.face & 0xFF, b4c=flags,
         r50=struct.pack("<I", u.order), r54=struct.pack("<I", u.state), r58=struct.pack("<I", u.phase),
         b60=(cast.cell[0] if cast and cast.cell else 0), b61=(cast.cell[1] if cast and cast.cell else 0), b6c=u.timer & 0xFF,
         weapon=slots[0], second=slots[1], name=u.name,
-        words=(attrs[0], attrs[1], attrs[2], attrs[3], (u.gear_speed or 0) & 0xFFFF, 0, 0, 0, _s(u.hp) & 0xFFFF, _s(u.hp_max) & 0xFFFF, 100,
+        words=(attrs[0], attrs[1], attrs[2], attrs[3], (movement.unit_speed(u) - u.speed_mod) & 0xFFFF, 0, 0, 0, _s(u.hp) & 0xFFFF, _s(u.hp_max) & 0xFFFF, 100,
                _s(u.mana) & 0xFFFF, _s(u.mana_max) & 0xFFFF, 50),
-        b_a2=u.hp_acc & 0xFF, b_a3=u.mana_acc & 0xFF, w_a0=0, w_a4=0, b12c=1, d130=u.xp_total,
+        b_a2=u.hp_acc & 0xFF, b_a3=u.mana_acc & 0xFF, w_a0=mana_reserve(u) & 0xFFFF, w_a4=_s16(sight), b12c=1, d130=u.xp_total,
         b134=(u.combat.windup if u.combat is not None and hasattr(u.combat, "windup") else 8) & 0xFF,
         b135=(u.combat.recovery if u.combat is not None and hasattr(u.combat, "recovery") else 4) & 0xFF, b136=int(u.done),
         d138=u.step_end & 0xFFFFFFFF, b13c=int(u.death_seen),
@@ -497,6 +521,8 @@ def _group_ai(order, centre=0, spread=0, reach=0, radius=0, base=0, seen=0, pass
 
 def build_stream(world, campaign=None, rng_state=None):
     """The `ServerStream` (loaded flag 1) of a running mission."""
+    from engine import savegame
+    from engine.sim.follow import MANA_RESERVE_PERCENT
     table = world.item_table
     out = _Out(world)
     script = world.script
@@ -533,7 +559,7 @@ def build_stream(world, campaign=None, rng_state=None):
         stats_block[0x20] = p.autocast & 0xFF
         stream.players.append(SS.Player(
             name=p.name, w04=p.id, d08=p.colour, b10=struct.pack("<II", p.flags & 0xFFFFFFFF, p.money & 0xFFFFFFFF), b_a44=(campaign.difficulty if campaign else 2) & 0xFF,
-            d2c=0 if p.human else 1, gold=p.gold, b40=p.death_code & 0xFF, kills_monsters=p.kills_monsters, hero_deaths=p.hero_deaths, kills_players=p.kills_players,
+            d2c=0 if p.human else 1, w30=savegame.player_bit(p.id) if p.human else 0, b41=int(p.human), d_a5c=MANA_RESERVE_PERCENT, gold=p.gold, b40=p.death_code & 0xFF, kills_monsters=p.kills_monsters, hero_deaths=p.hero_deaths, kills_players=p.kills_players,
             main_hero=main.oid if main is not None else 0, ptr=out.player[pid],
             table=bytes(campaign.knowledge) if campaign is not None and campaign.knowledge and p.human else bytes(SS.TABLE_SIZE),
             groups=by_owner.get(pid, []), stats_block=bytes(stats_block)))
@@ -775,10 +801,11 @@ def unit_from_object(world, su, assets, owner, by_index, uid_of_ptr):
                su.b4a - 256 if su.b4a > 127 else su.b4a, (su.b4b & 0x7F) if human else su.b4b, 0, 0,
                assets.unit_set(su.base.w0e) is not None, stats=tpl)
     u.net_id = su.base.id
-    if human and tuple(su.words[0:4]) != tuple(prog.attributes(tpl)):          # a hero with trained / bonus attributes: the template with his own
+    attrs, attr_bonus = savegame.base_attributes(su)
+    if human and attrs != tuple(prog.attributes(tpl)):          # a hero with trained / bonus attributes: the template with his own
         from dataclasses import replace
         f = dict(tpl.fields)
-        f.update(zip(PT.ATTRS, su.words[0:4]))
+        f.update(zip(PT.ATTRS, attrs))
         u.stats = replace(tpl, fields=f)
     mv = u.mover
     G = lambda n: B.MOVER.get(su.mover, n)         # noqa: E731
@@ -827,13 +854,13 @@ def unit_from_object(world, su, assets, owner, by_index, uid_of_ptr):
         if u.state in (0xD, 0xE):
             u.cast = W.SpellCast(su.d44 & 0xFF, target=u.swing_target if u.state == 0xD else None,
                                  cell=(su.b60, su.b61) if u.state == 0xE else None, item_count=u.cast_wrapper.item_count)
-    if su.words[4]:
-        u.gear_speed = su.words[4]
+    if human and su.words[4]:
+        u.gear_speed = _signed16(su.words[4])                # the effects' part comes off again when they are applied (`world_from_stream`)
     if su.spells is not None and su.spells.mask:
         u.spellbook = su.spells.mask
     if human:
-        sk = struct.unpack_from("<6h", su.blk_a6, 2)
-        u.skills = tuple(sk)
+        u.skills, sk_bonus = savegame.base_skills(su)
+        u.attr_bonus, u.skill_bonus = attr_bonus if any(attr_bonus) else (), sk_bonus if any(sk_bonus) else ()
         pools = struct.unpack("<6I", su.hum.block)
         u.best_school, u.xp = pools[0], tuple(pools[1:])
         u.equipment = tuple(savegame.stored_item(i) for i in su.hum.slots) if any(su.hum.slots) else ()
@@ -929,6 +956,8 @@ def world_from_stream(world, stream, st, m, assets, seed=None):
         for e in u.effects:
             if FX.timed(e) and e.id != FX.POISON and u.id in world.units:
                 FX._switch(world, u, e, 1) if e.kind else None
+        if u.gear_speed is not None:                        # the word `+0x8c` includes the bonus word `+0xd8` with Haste / Slow; `fx.speed` holds that part here
+            u.gear_speed -= u.fx.speed
     for k, o in enumerate(stream.mission.sacks):
         pos = o.base.pos
         codes, mods = [], []

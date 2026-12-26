@@ -28,6 +28,7 @@ from engine import campaign as CG
 from engine import party as PT
 from engine.sim import campaign as C
 from engine.sim import gear
+from engine.sim.follow import MANA_RESERVE_PERCENT
 from engine.world import Effect
 
 MERC_TYPES = range(0x21, 0x40)         # unit type `+0xe` of the heroes the carry-over keeps (FUN_004ebd5f step 6)
@@ -74,8 +75,8 @@ class _Ptr:
 
 def item_object(it, table, holder, ptr):
     """The stream Item of a `saves.Item` (None for an empty slot).  `+0xc` = the class record's index (`code` low bits; INFERRED, the loader only range-checks
-    it), `+0x1c` = the price, the object's flag `+8` = the item's `new` mark, `+0x44` = the group byte (engine/shop.group_of), `+0x48` / `+0x4a` = capacity /
-    weight from the class stats."""
+    it), `+0x1c` = the price, the object's flag `+8` = the item's `new` mark, `+0x44` = the group byte (engine/shop.group_of), `+0x45` / `+0x46` = the code's
+    quality and material (`0x523223` -> `FUN_00544120` builds the code from them), `+0x48` / `+0x4a` = capacity / weight from the class stats."""
     if it is None or not it.code:
         return None
     group, cap, weight = 0, 0, 0
@@ -89,7 +90,7 @@ def item_object(it, table, holder, ptr):
                for kind, a, b in it.mods if kind != S.K_SKIPPED]
     base = SS.Base(SS.raw12(SS.VT_ITEM, 0, 1 if it.new else 0), 0, it.code & 0x1F if it.cls != 14 else it.code & 0xFF, 0, 1 if it.new else 0, 0,
                    it.price, ptr(), holder)
-    return SS.Item(base, effects, it.code & 0xFFFF, it.count, group, 0, 0, cap & 0xFFFF, weight & 0xFFFF, 0)
+    return SS.Item(base, effects, it.code & 0xFFFF, it.count, group, it.quality if it.cls != 14 else 0, it.material, cap & 0xFFFF, weight & 0xFFFF, 0)
 
 
 def stored_item(obj):
@@ -146,11 +147,44 @@ def hero_state(game, entry):
     return PT.capture(u)
 
 
+def player_bit(number):
+    """Player `+0x30` of a human player: `1 << (|id| & 15)` (`0x516731`-`0x516750`; a computer player's is 0)."""
+    return 1 << (abs(number) & 15)
+
+
 def _attrs(state):
     """(base, bonus) attribute tuples: the template's (capped) attributes and the equipment bonus on top."""
     base = prog.attributes(state.stats) if state.stats is not None else (0, 0, 0, 0)
     bonus = tuple(state.attr_bonus) if state.attr_bonus else (0, 0, 0, 0)
     return tuple(base), bonus
+
+
+def signed_bytes(values):
+    """The attribute bonus bytes `+0xd4..+0xd7` (s8: the recompute reads them with `movsx`)."""
+    return struct.pack("<4b", *[max(-128, min(127, v)) for v in values])
+
+
+def effective_skills(skills, bonus):
+    """The skill words `+0xa8 + 2k`: `clamp(base, 0, 100) + bonus` for the schools 1..5 (`FUN_0051366b` `0x513c48`-`0x513da1`); the general skill (k = 0) is stored
+    as it is, the recompute's loops skip it."""
+    return tuple(min(max(s, 0), 100) + b if k else s for k, (s, b) in enumerate(zip(skills, bonus)))
+
+
+def base_attributes(u):
+    """(base, bonus) attributes of a stream Unit: the words `+0x84..+0x8a` hold the effective values, equipment included (`FUN_0051366b`), so the base is the word minus
+    the signed bonus byte."""
+    bonus = struct.unpack_from("<4b", u.blk_d4, 0)
+    return tuple(max(0, w - b) for w, b in zip(u.words[0:4], bonus)), bonus
+
+
+def base_skills(u):
+    """(base, bonus) skills of a stream Unit: the base of the schools 1..5 is the copy `+0x116 + 2k` the recompute starts from, the general skill its own word."""
+    return struct.unpack_from("<h", u.blk_a6, 2) + struct.unpack_from("<5h", u.blk_114, 4), struct.unpack_from("<6h", u.blk_d4, 0x14)
+
+
+def mana_reserve(mana_max):
+    """Unit `+0xa0` of a unit with an owner (`FUN_0051366b` `0x513fc2`): the player's `+0xa5c` percent of the maximum mana."""
+    return max(0, mana_max) * MANA_RESERVE_PERCENT // 100
 
 
 def hero_unit(game, entry, state, table, owner_ptr, ptr):
@@ -171,12 +205,10 @@ def hero_unit(game, entry, state, table, owner_ptr, ptr):
     effects = [effect_object(e, unit_ptr, ptr) for e in getattr(state, "effects", ())]
     spells = SS.Spellbook.from_mask(state.spellbook or 0, 0) if state.spellbook is not None or mage else None
     # raw blocks
-    a6 = struct.pack("<h6h", 0, *[skills[k] + sk_bonus[k] for k in range(6)]).ljust(0x18, b"\0")
-    b114 = bytearray(0x18)
-    for k in range(1, 6):
-        struct.pack_into("<H", b114, 4 + 2 * (k - 1), skills[k])
+    a6 = struct.pack("<h6h", 0, *effective_skills(skills, sk_bonus)).ljust(0x18, b"\0")
+    b114 = struct.pack("<2x6h", *skills).ljust(0x18, b"\0")
     d4 = bytearray(0x40)
-    d4[0:4] = bytes(min(255, max(0, v)) for v in bonus)
+    d4[0:4] = signed_bytes(bonus)
     for k in range(6):
         struct.pack_into("<h", d4, 0x14 + 2 * k, sk_bonus[k])
     for e in getattr(state, "effects", ()):             # an applied effect is in its bonus word too: the undo at its end takes it off again
@@ -196,13 +228,13 @@ def hero_unit(game, entry, state, table, owner_ptr, ptr):
     u = SS.Unit(
         base=SS.Base(SS.raw12(SS.VT_HUMANOID if human else SS.VT_UNIT, entry.net_id, 0), entry.net_id, tpl.index if tpl is not None else 0, state.type_id,
                      0, 0, 0, unit_ptr, owner_ptr),
-        effects=effects, blk_a6=a6, blk_114=bytes(b114), blk_d4=bytes(d4), mover=bytes(mover), brain=bytes(brain),
+        effects=effects, blk_a6=a6, blk_114=b114, blk_d4=bytes(d4), mover=bytes(mover), brain=bytes(brain),
         b49=max(1, tpl.get("token_size", 1)) if tpl is not None else 1, b4a=state.move_type & 0xFF, b4b=(state.face & 0x7F) | gender,
         b4c=(2 if spells is not None else 0) | (4 if mage else 0),
         weapon=slots[0], second=slots[1],
         name=state.name or (tpl.name if tpl is not None else ""),
         words=(eff[0], eff[1], eff[2], eff[3], speed, 0, 0, 0, state.hp_max, state.hp_max, 100, state.mana_max, state.mana_max, 50),
-        w_a4=sight, b12c=1, d130=state.xp_total, b134=8, b135=4, b136=1,
+        w_a0=mana_reserve(state.mana_max), w_a4=sight, b12c=1, d130=state.xp_total, b134=8, b135=4, b136=1,
         packed=entry.number & 0xFFFF,
         pack=SS.Pack(pack_items, state.pack_index, 0) if human else None, spells=spells)
     if human:
@@ -212,16 +244,13 @@ def hero_unit(game, entry, state, table, owner_ptr, ptr):
 
 def hero_entry(u, types):
     """The `RosterEntry` of a stream hero (inverse of `hero_unit`).  The template comes from the unit's data.bin index `+0xc` (`types` = `AssetCache.unit_stats()`),
-    the attributes are the stored words minus the bonus bytes, the skills the stored words minus the bonus words."""
+    the attributes and the skills through `base_attributes` / `base_skills`."""
     human = u.hum is not None
     tpl = next((t for t in types if t.kind == ("human" if human else "monster") and t.index == u.base.w0c), None)
     if tpl is None:
         raise ValueError("unit %#x: data.bin template index %d unknown" % (u.number, u.base.w0c))
-    bonus_attr = tuple(u.blk_d4[0:4])
-    attrs = tuple(max(0, w - b) for w, b in zip(u.words[0:4], bonus_attr))
-    sk_bonus = struct.unpack_from("<6h", u.blk_d4, 0x14)
-    stored = struct.unpack_from("<6h", u.blk_a6, 2)
-    skills = tuple(w - b for w, b in zip(stored, sk_bonus))
+    attrs, bonus_attr = base_attributes(u)
+    skills, sk_bonus = base_skills(u)
     fields = dict(tpl.fields)
     fields.update(zip(PT.ATTRS, attrs))
     stats = replace(tpl, fields=fields)
@@ -260,7 +289,8 @@ def build_stream(game, table="auto"):
     name = states[0].name if states else ""
     group = SS.Group(ai=bytes(0x45) + b"\1" + bytes(0x0A), units=units)
     player = SS.Player(name=name, b_a44=game.difficulty & 0xFF, gold=game.gold, kills_monsters=game.kills_monsters, hero_deaths=game.hero_deaths,
-                       kills_players=game.kills_players, main_hero=main, ptr=player_ptr, table=bytes(game.knowledge or bytes(SS.TABLE_SIZE)), groups=[group])
+                       kills_players=game.kills_players, d_a5c=MANA_RESERVE_PERCENT, w30=player_bit(0),
+                       main_hero=main, ptr=player_ptr, table=bytes(game.knowledge or bytes(SS.TABLE_SIZE)), groups=[group])
     return SS.ServerStream(tick=0, block=0, map_name="", scenario=0, difficulty=game.difficulty, players=[player], container=list(units), loaded=0)
 
 
