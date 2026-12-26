@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from allods2.formats import saves as S
+from allods2.formats import serverblocks as B
 from allods2.formats import serverstream as SS
 from engine import missionsave as M
 from engine import world as W
@@ -406,3 +407,22 @@ def test_the_party_options_of_every_player_survive_a_stream_only_load():
         assert p.stats_block == bytes(0x1F) + bytes([(0, 2, 1)[i % 3], 8 + i]) + bytes(3)
     v = M.world_from_save(without_blob(save), a).world
     assert [(p.formation, p.autocast) for p in v.players.values()] == [(p.formation, p.autocast) for p in w.players.values()]
+
+
+@needs_data
+def test_the_cell_slots_hold_the_pointer_keys_of_their_carriers():
+    """The exe looks every slot of a cell record up in the pointer map (`FUN_005596ff`): the value is the carrier's key, not its number (saves.md 6.12)."""
+    w, a, _ = fight()
+    w.carriers.append(W.Carrier(900, "area", 0, 0, 3, 1, centre=(10, 10), mode=1, life=50, stamped=True))
+    w.set_cell_fx(10, 10, 0, 900)
+    w.set_cell_fx(11, 10, 2, 901)                               # a slot whose carrier is gone: written empty
+    save = M.world_to_save(w)
+    mission = SS.ServerStream.parse(save.stream).mission
+    carrier = next(e for e in mission.effects if e.base.d08 == 900)
+    recs = {k: B.CELL_RECORD.decode(raw) for k, raw in mission.map.records}
+    rec, gone = recs[10 << 8 | 10], recs[10 << 8 | 11]
+    assert carrier.base.w0c == 3 and carrier.base.ptr != 900
+    assert (rec["slot0"], rec["slots_used"]) == (carrier.base.ptr, 1)
+    assert (gone["slot2"], gone["slots_used"]) == (0, 0)
+    assert M.world_from_save(save, a).world.cell_fx == w.cell_fx
+    assert not M.world_from_save(without_blob(save), a).world.cell_fx      # no carrier is rebuilt, so no slot either

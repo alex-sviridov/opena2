@@ -63,7 +63,7 @@ from both places when answered).
 
 ## Saves
 
-- Saves ([saves](formats/saves.md#open-questions)): the cell records' carrier slot pointers after a load (`FUN_0055c420` is a no-op, narrowed).
+- Saves ([saves](formats/saves.md#open-questions)): real spell carriers (walls, clouds, missiles) in a mission save: the effect object at carrier `+0x48` (starting routine `FUN_0051c88e`).
 - Saves, L10c ([saves 7](formats/saves.md#open-questions), starting routine `FUN_004ec732` / `ScenarioLoad` `0x10003686`): the INFERRED parts of the town save (one player / one group, derived unit blocks); VERIFY IN GAME against an original town save.
 - Save / Load / Delete windows (L10d, [save-ui](engine/save-ui.md#open-questions)): nothing left for the binary; VERIFY IN GAME list: [save-ui 5](engine/save-ui.md#5-verify-in-game-users-real-game-check).
 - Saves, L10f ([save](engine/save.md#open-questions)): VERIFY IN GAME only: [save 10](engine/save.md#10-verify-in-game-one-list-the-users-real-game-check) (the exe's main-menu return after a failed load is kept as a DECISION, [save-ui 6](engine/save-ui.md#6-answered-by-the-rea-round-of-the-open-questions-confirmed-unless-marked)).

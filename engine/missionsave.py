@@ -569,9 +569,10 @@ def build_stream(world, campaign=None, rng_state=None):
         b48, b60, b61, d64, d68 = _building_params(world, o)
         mission.buildings.append(SS.BuildingObj(SS.Base(B.position_raw(o.x, o.y, o.sub_x, o.sub_y), 0, 0, _s(o.type_id), o.uid, 0, 0, out.struct[o.id], out.player.get(o.owner, 0)),
                                                 bytes(0x16), o.type_id & 0xFF, _s(o.hp) & 0xFFFF, _s(o.hp_max) & 0xFFFF, o.flags & 0xFFFF, b48, b60, b61, d64, d68))
+    carrier_ptr = {c.uid: out.ptr() for c in world.carriers}
     for c in world.carriers:
         x, y = c.centre if c.centre else (c.start[0] >> 8, c.start[1] >> 8)
-        mission.effects.append(SS.SpellEffectObj(SS.Base(B.position_raw(x & 0xFF, y & 0xFF), 0, _s(c.level), 0, c.uid, 0, 0, out.ptr(), out.target(c.caster)),
+        mission.effects.append(SS.SpellEffectObj(SS.Base(B.position_raw(x & 0xFF, y & 0xFF), 0, _s(c.spell), 0, c.uid, 0, 0, carrier_ptr[c.uid], out.target(c.caster)),
                                                  0, 1))      # the constructor's values: `+0x40` = done flag 0, `+0x41` = 1 (saves.md 6.12)
     for c in world.transients:
         mission.casters.append(SS.VirtualCasterObj(SS.Base(B.position_raw(c.x, c.y), 0, 0, 0, 0, 0, 0, out.ptr(), 0), c.state & 0xFF,
@@ -585,10 +586,9 @@ def build_stream(world, campaign=None, rng_state=None):
         rec = bytearray(60)
         saved = world._fx_saved.get((x, y), 0)
         rec[0], rec[1] = saved & 0xFF, 0
-        rec[2] = sum(1 for k in v if k is not None)
-        for k, uid in enumerate(v):
-            if uid is not None:
-                struct.pack_into("<I", rec, 0x14 + 4 * k, uid & 0xFFFFFFFF)
+        keys = [carrier_ptr.get(uid, 0) for uid in v]          # pointer keys: `FUN_005596ff` swaps each for the loaded carrier, an unknown one would stay a wild pointer
+        rec[2] = sum(1 for k in keys if k)
+        struct.pack_into("<6I", rec, 0x14, *keys)
         struct.pack_into("<H", rec, 0x3A, pack_cell((x, y)))
         layer.records.append((pack_cell((x, y)), bytes(rec)))
     for (x, y), eff in world.cell_effects.items():
@@ -971,12 +971,9 @@ def world_from_stream(world, stream, st, m, assets, seed=None):
         ob = world.objects.get(W.STRUCTURE_ID_BASE + b.base.d08)
         if ob is not None:
             ob.hp, ob.hp_max, ob.flags = _signed16(b.w42), _signed16(b.w44), b.w46
+    # the carriers are not rebuilt (saves.md 6.12), so their cell slots stay empty: a slot without its carrier would never be cleared
     for key, raw in stream.mission.map.records:
         x, y = unpack_cell(key)
-        slots = [struct.unpack_from("<I", raw, 0x14 + 4 * k)[0] or None for k in range(6)]
-        if any(s is not None for s in slots):
-            world.cell_fx[(x, y)] = slots
-            world._fx_saved[(x, y)] = raw[0]
         if raw[0x34]:
             world.cell_effects[(x, y)] = tuple(raw[0x34:0x3A])
     for v in stream.mission.map.cells:
