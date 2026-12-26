@@ -571,9 +571,7 @@ def build_stream(world, campaign=None, rng_state=None):
                                                 bytes(0x16), o.type_id & 0xFF, _s(o.hp) & 0xFFFF, _s(o.hp_max) & 0xFFFF, o.flags & 0xFFFF, b48, b60, b61, d64, d68))
     carrier_ptr = {c.uid: out.ptr() for c in world.carriers}
     for c in world.carriers:
-        x, y = c.centre if c.centre else (c.start[0] >> 8, c.start[1] >> 8)
-        mission.effects.append(SS.SpellEffectObj(SS.Base(B.position_raw(x & 0xFF, y & 0xFF), 0, _s(c.spell), 0, c.uid, 0, 0, carrier_ptr[c.uid], out.target(c.caster)),
-                                                 0, 1))      # the constructor's values: `+0x40` = done flag 0, `+0x41` = 1 (saves.md 6.12)
+        mission.effects.append(carrier_object(world, c, carrier_ptr[c.uid], out))
     for c in world.transients:
         mission.casters.append(SS.VirtualCasterObj(SS.Base(B.position_raw(c.x, c.y), 0, 0, 0, 0, 0, 0, out.ptr(), 0), c.state & 0xFF,
                                                    B.EFFECT6.encode(spell=c.cast.spell if c.cast else 0)))
@@ -875,6 +873,82 @@ def unit_from_object(world, su, assets, owner, by_index, uid_of_ptr):
     return u
 
 
+def _position(x, y):
+    return B.position_raw((x >> 8) & 0xFF, (y >> 8) & 0xFF, x & 0xFF, y & 0xFF)
+
+
+def carrier_object(world, c, key, out):
+    """The stream object of a spell carrier (saves.md 6.12): `PointEffect` or `AreaEffect` with the effect it applies, a missile = the `SpellTransport` around the
+    carrier it delivers.  The caster is not in the stream (`+0x3c` is not serialised), nor is the level: a damage carrier holds its attack record."""
+    from engine import savegame
+    from engine.sim.spells import spell_record
+    number = 2 * c.spell                                     # `+0xe`: 2 * spell + 8 on the effect, + 9 on the carrier (`0x51ba95`, `0x51bb7a`, `0x51bc9b`)
+    if c.effect is None:
+        rec = spell_record(world.spell_table.get(c.spell), c.level)
+        effect = SS.Effect(SS.Base(bytes(12), 0, _s(c.spell), 0, 0, 0, 0, out.ptr(), 0), 0, 0, 0, _s(c.spell),
+                           B.BLK_A6.encode(elem_lo=rec.elo & 0xFF, elem_sp=rec.esp & 0xFF, elem=rec.elem))
+    else:
+        effect = savegame.effect_object(c.effect, 0, out.ptr)
+        effect.base.w0e = number + 8
+    missile = c.kind == "missile"
+    if c.centre is None:
+        kind, mode, pos = "PointEffect", 0, _position(*c.aim)
+        tail = {"o4c": effect, "p48": out.target(c.target)}
+    else:
+        kind, mode, pos = "AreaEffect", c.mode, B.position_raw(c.centre[0] & 0xFF, c.centre[1] & 0xFF, c.aim[0] & 0xFF, c.aim[1] & 0xFF)
+        tail = {"b4c": int(c.stamped), "b4d": c.radius & 0xFF, "b4e": c.direction & 0xFF, "b4f": c.step & 0xFF, "h50": c.life & 0xFFFF, "o48": effect}
+    obj = SS.SpellEffectObj(SS.Base(pos, 0, _s(c.spell), number + 9, mode, 0, 0, out.ptr() if missile else key, 0), 0, int(c.hostile), kind, tail)
+    if missile:
+        obj = SS.SpellEffectObj(SS.Base(_position(*c.start), 0, 0, 0, 0, 0, 0, key, 0), 0, 1, "SpellTransport", {"o48": obj, "o4c": None, "h50": c.ticks_left & 0xFFFF})
+    return obj
+
+
+def damage_level(spell, record):
+    """The lowest level whose elemental minimum and spread are those of the attack record (the level is not in the stream and only the record depends on it);
+    the nearest one when none matches."""
+    from engine.sim.spells import spell_record
+    lo, sp = B.BLK_A6.get(record, "elem_lo"), B.BLK_A6.get(record, "elem_sp")
+
+    def miss(level):
+        r = spell_record(spell, level)
+        return abs((r.elo & 0xFF) - lo) + abs((r.esp & 0xFF) - sp)
+    return min(range(256), key=miss)
+
+
+def carrier_from_object(world, obj, ptr_unit):
+    """The `Carrier` of a stream object, None for one the engine cannot run (the inert base class of older engine saves, a finished or empty carrier, an unknown spell).
+    As in the exe it has no caster after a load: nobody is credited and nobody reacts."""
+    from engine import savegame
+    from engine.sim.spells import flight_ticks
+    inner, ticks = obj, 0
+    if obj.kind == "SpellTransport":
+        inner, ticks = obj.tail["o48"] or obj.tail["o4c"], _signed16(obj.tail["h50"])
+    if obj.b40 or inner is None or inner.kind not in ("PointEffect", "AreaEffect"):
+        return None
+    point = inner.kind == "PointEffect"
+    effect = inner.tail["o4c" if point else "o48"]
+    spell = world.spell_table.get(inner.base.w0c) if 0 < inner.base.w0c < 30 else None
+    if effect is None or spell is None:
+        return None
+    p, s = inner.base.pos, obj.base.pos
+    aim, start = ((q["cell_x"] * 256 + q["sub_x"], q["cell_y"] * 256 + q["sub_y"]) for q in (p, s))
+    level = damage_level(spell, effect.damage) if effect.damage is not None else 0
+    c = W.Carrier(world.next_carrier_id(), "point", None, ptr_unit.get(inner.tail["p48"]) if point else None, spell.number, level, 0, world.tick, bool(inner.b41), start, 0, aim,
+                  effect=None if effect.damage is not None else savegame.stored_effect(effect))
+    if not point:
+        t = inner.tail
+        c.centre, c.radius, c.mode, c.life = (p["cell_x"], p["cell_y"]), t["b4d"], inner.base.d08, _signed16(t["h50"])
+        c.stamped, c.direction, c.step = bool(t["b4c"]), t["b4e"], t["b4f"]
+        c.kind = "field" if c.mode == 2 else "area"
+        if c.mode == 2:                                      # a step every 3 ticks, `life` counts 2, 1, 0 between them: the age Blizzard's sound needs
+            c.born = world.tick - max(0, 3 * c.step - c.life)
+    if obj is not inner:
+        c.kind, c.ticks_left = "missile", ticks
+        c.flight = max(ticks, flight_ticks(spell, aim[0] - start[0], aim[1] - start[1]))
+        c.born = world.tick - (c.flight - ticks)
+    return c
+
+
 def world_from_stream(world, stream, st, m, assets, seed=None):
     """Fill a `World.from_map(populate=False)` from the stream alone.  Rebuilt the way the exe's loader does (saves.md 6.2): units registered in the cell slots
     (`FUN_0052b22a` -> `FUN_0055020a`), the script recompiled against them, the fog's seen bits recomputed; the RNG is reseeded from the counters (the stream
@@ -971,14 +1045,23 @@ def world_from_stream(world, stream, st, m, assets, seed=None):
         ob = world.objects.get(W.STRUCTURE_ID_BASE + b.base.d08)
         if ob is not None:
             ob.hp, ob.hp_max, ob.flags = _signed16(b.w42), _signed16(b.w44), b.w46
-    # the carriers are not rebuilt (saves.md 6.12), so their cell slots stay empty: a slot without its carrier would never be cleared
+    carrier_uid = {}
+    for o in stream.mission.effects:
+        c = carrier_from_object(world, o, ptr_unit)
+        if c is not None:
+            world.carriers.append(c)
+            carrier_uid[o.base.ptr] = c.uid
+    carrier_slots = []
     for key, raw in stream.mission.map.records:
         x, y = unpack_cell(key)
+        carrier_slots += [(x, y, k, carrier_uid[p]) for k, p in enumerate(struct.unpack_from("<6I", raw, 0x14)) if p in carrier_uid]
         if raw[0x34]:
             world.cell_effects[(x, y)] = tuple(raw[0x34:0x3A])
     for v in stream.mission.map.cells:
         idx, p2, p1 = SS.MapLayer.split(v)
         world._block[(idx >> 8) & 0xFF, idx & 0xFF] = p2
+    for x, y, k, uid in carrier_slots:                       # a slot whose carrier is not in the stream stays empty: nothing would ever clear it
+        world.set_cell_fx(x, y, k, uid)
     world.net_ids.used |= {u.net_id for _, u, _ in units if 0 < u.net_id < 0x6000} | {i.net_id for i in world.items.values() if 0 < i.net_id < 0x6000}
     for p in world.players.values():
         if p.human:

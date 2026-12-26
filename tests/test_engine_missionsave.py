@@ -413,16 +413,56 @@ def test_the_party_options_of_every_player_survive_a_stream_only_load():
 def test_the_cell_slots_hold_the_pointer_keys_of_their_carriers():
     """The exe looks every slot of a cell record up in the pointer map (`FUN_005596ff`): the value is the carrier's key, not its number (saves.md 6.12)."""
     w, a, _ = fight()
-    w.carriers.append(W.Carrier(900, "area", 0, 0, 3, 1, centre=(10, 10), mode=1, life=50, stamped=True))
+    w.carriers.append(W.Carrier(900, "area", 0, 0, 3, 1, centre=(10, 10), radius=2, mode=1, life=50, stamped=True))
     w.set_cell_fx(10, 10, 0, 900)
     w.set_cell_fx(11, 10, 2, 901)                               # a slot whose carrier is gone: written empty
     save = M.world_to_save(w)
     mission = SS.ServerStream.parse(save.stream).mission
-    carrier = next(e for e in mission.effects if e.base.d08 == 900)
+    carrier = next(e for e in mission.effects if e.kind == "AreaEffect" and e.tail["h50"] == 50)
     recs = {k: B.CELL_RECORD.decode(raw) for k, raw in mission.map.records}
     rec, gone = recs[10 << 8 | 10], recs[10 << 8 | 11]
     assert carrier.base.w0c == 3 and carrier.base.ptr != 900
     assert (rec["slot0"], rec["slots_used"]) == (carrier.base.ptr, 1)
     assert (gone["slot2"], gone["slots_used"]) == (0, 0)
     assert M.world_from_save(save, a).world.cell_fx == w.cell_fx
-    assert not M.world_from_save(without_blob(save), a).world.cell_fx      # no carrier is rebuilt, so no slot either
+    v = M.world_from_save(without_blob(save), a).world
+    assert v.cell_fx == {(10, 10): [v.carriers[0].uid] + [None] * 5}        # the slot without a carrier stays empty: nothing would ever clear it
+
+
+@needs_data
+def test_carriers_come_back_from_the_stream():
+    """Walls, clouds, fields and missiles are written as the exe's own classes and rebuilt without the extension; only the caster is lost, as in the exe
+    (`+0x3c` is not serialised), and the level is any one with the same attack record (saves.md 6.12)."""
+    from engine.sim import effects as FX, spells as sp
+    w, a, _ = fight()
+    mage = next(u for u in w.units.values() if u.mana_max == 900)
+    foe = next(u for u in w.units.values() if u.owner != 1 and u.hp > 0)
+    x, y = mage.x, mage.y
+    for n, t, cell in ((3, None, (x + 6, y)), (6, None, (x, y + 7)), (7, None, (x - 7, y)), (9, None, (x + 7, y + 7)), (2, None, (x - 9, y - 9)), (17, None, (x, y - 6)), (20, foe, None)):
+        FX.release(w, mage, w.spell_table.get(n), 40, t=t, cell=cell)
+    w.carriers.append(W.Carrier(w.next_carrier_id(), "missile", mage.id, foe.id, 1, 40, 20, w.tick, True, (x * 256 + 128, y * 256 + 128), 20, (foe.x * 256 + 128, foe.y * 256 + 128)))
+    for n in range(10):
+        saved = M.world_to_save(w)
+        assert {e.kind for e in SS.ServerStream.parse(saved.stream).mission.effects} <= {"PointEffect", "AreaEffect", "SpellTransport"}
+        v = M.world_from_save(without_blob(saved), a).world
+        assert len(v.carriers) == len(w.carriers)
+        for c, d in zip(w.carriers, v.carriers):
+            assert (d.kind, d.spell, d.ticks_left, d.hostile, d.aim, d.centre, d.radius, d.mode, d.life, d.stamped, d.direction, d.step) == \
+                   (c.kind, c.spell, c.ticks_left, c.hostile, c.aim, c.centre, c.radius, c.mode, c.life, c.stamped, c.direction, c.step)
+            assert d.caster is None and d.target == (c.target if c.centre is None else None)
+            assert (d.effect.dump()[:5] if d.effect else None) == (c.effect.dump()[:5] if c.effect else None)
+            if c.effect is None:
+                s = w.spell_table.get(c.spell)
+                assert sp.spell_record(s, d.level) == sp.spell_record(s, c.level)
+            if c.kind == "field":
+                assert d.born == c.born
+        order = {c.uid: k for k, c in enumerate(w.carriers)}
+        back = {c.uid: k for k, c in enumerate(v.carriers)}
+        assert {c: [order.get(i) for i in s] for c, s in w.cell_fx.items()} == {c: [back.get(i) for i in s] for c, s in v.cell_fx.items()}
+        assert (v.cost == w.cost).all() and v._fx_saved == w._fx_saved
+        sp.carrier_system(w, [])
+        w.tick += 1
+    assert v.cell_fx and any(c.kind == "missile" for c in v.carriers)
+    sim = make_sim(v)
+    run(sim, {}, 400)                                            # they burn out and clear their slots
+    assert not v.carriers and not v.cell_fx
