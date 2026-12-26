@@ -152,6 +152,20 @@ def player_bit(number):
     return 1 << (abs(number) & 15)
 
 
+def party_block(formation=1, autocast=0xFF):
+    """The 0x24 bytes of `player+0x34` (constructor `0x5691c8`): `+0x1f` = the server's formation byte, `+0x20` = the party-AI byte, the rest 0.
+    The defaults are the constructor's; `formation` is the client's mode."""
+    from engine.sim.orders import SERVER_FORMATION
+    b = bytearray(0x24)
+    b[0x1F], b[0x20] = SERVER_FORMATION[formation], autocast & 0xFF
+    return bytes(b)
+
+
+def block_formation(block):
+    """The client's formation mode of a party block (server 0 off, 2 auto, anything else on)."""
+    return {0: 0, 2: 1}.get(block[0x1F], 2)
+
+
 def _attrs(state):
     """(base, bonus) attribute tuples: the template's (capped) attributes and the equipment bonus on top."""
     base = prog.attributes(state.stats) if state.stats is not None else (0, 0, 0, 0)
@@ -290,7 +304,7 @@ def build_stream(game, table="auto"):
     group = SS.Group(ai=bytes(0x45) + b"\1" + bytes(0x0A), units=units)
     player = SS.Player(name=name, b_a44=game.difficulty & 0xFF, gold=game.gold, kills_monsters=game.kills_monsters, hero_deaths=game.hero_deaths,
                        kills_players=game.kills_players, d_a5c=MANA_RESERVE_PERCENT, w30=player_bit(0),
-                       main_hero=main, ptr=player_ptr, table=bytes(game.knowledge or bytes(SS.TABLE_SIZE)), groups=[group])
+                       main_hero=main, ptr=player_ptr, table=bytes(game.knowledge or bytes(SS.TABLE_SIZE)), groups=[group], stats_block=party_block())
     return SS.ServerStream(tick=0, block=0, map_name="", scenario=0, difficulty=game.difficulty, players=[player], container=list(units), loaded=0)
 
 

@@ -555,14 +555,12 @@ def build_stream(world, campaign=None, rng_state=None):
         by_owner.setdefault(owner, []).append(SS.Group(ai=_group_ai(0xFF), units=mem, d1c=SQUAD_TAG + squad))
     for pid, p in sorted(world.players.items()):
         main = world.find_unit(p.main_hero) if p.main_hero else None
-        stats_block = bytearray(0x24)
-        stats_block[0x20] = p.autocast & 0xFF
         stream.players.append(SS.Player(
             name=p.name, w04=p.id, d08=p.colour, b10=struct.pack("<II", p.flags & 0xFFFFFFFF, p.money & 0xFFFFFFFF), b_a44=(campaign.difficulty if campaign else 2) & 0xFF,
             d2c=0 if p.human else 1, w30=savegame.player_bit(p.id) if p.human else 0, b41=int(p.human), d_a5c=MANA_RESERVE_PERCENT, gold=p.gold, b40=p.death_code & 0xFF, kills_monsters=p.kills_monsters, hero_deaths=p.hero_deaths, kills_players=p.kills_players,
             main_hero=main.oid if main is not None else 0, ptr=out.player[pid],
             table=bytes(campaign.knowledge) if campaign is not None and campaign.knowledge and p.human else bytes(SS.TABLE_SIZE),
-            groups=by_owner.get(pid, []), stats_block=bytes(stats_block)))
+            groups=by_owner.get(pid, []), stats_block=savegame.party_block(p.formation, p.autocast)))
     stream.container = [u for p in stream.players for g in p.groups for u in g.units]
     mission = stream.mission = SS.Mission()
     for o in world.objects.values():
@@ -896,7 +894,7 @@ def world_from_stream(world, stream, st, m, assets, seed=None):
         player_id[sp.ptr] = p.id
         p.name, p.gold, p.kills_monsters, p.kills_players, p.hero_deaths = sp.name or p.name, sp.gold, sp.kills_monsters, sp.kills_players, sp.hero_deaths
         p.death_code, p.autocast = sp.b40, sp.stats_block[0x20]
-        p.formation = st.options.get("Formation", 1) or 1 if sp.human else p.formation
+        p.formation = savegame.block_formation(sp.stats_block)
     rel = stream.mission.script.relations
     for p in world.players.values():
         p.relations = tuple(rel[p.id * B.RELATIONS_PLAYERS + 8 + j + 1] for j in range(len(p.relations)))

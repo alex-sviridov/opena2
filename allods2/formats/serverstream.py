@@ -620,7 +620,7 @@ class Group:
 class Player:
     """`FUN_0052d1c5` (class `Player`, size 0xa80), 6.6.  `gold` = `+0x3c` and `kills_monsters` = `+0xa48` are stored xor `0x5c073f4d`; `hero_deaths`
     (`+0xa54`) and `kills_players` (`+0xa4c`) are stored clamped to 0x7fff; `main_hero` = `+0x38` (the id of the main hero unit); `table` = `+0x44` (0xa00
-    bytes), `stats_block` = the 0x24 bytes of `FUN_00574656` (INFERRED `player+0x34`)."""
+    bytes), `stats_block` = the 0x24 bytes of `player+0x34` (`FUN_00574656`): formation `+0x1f`, party-AI byte `+0x20`."""
     name: str = ""
     w04: int = 0
     d08: int = 0

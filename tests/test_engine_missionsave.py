@@ -393,3 +393,16 @@ def test_the_player_words_of_a_mission_save():
     for p in SS.ServerStream.parse(M.world_to_save(w).stream).players:
         human = w.players[p.w04].human
         assert (p.w30, p.b41, p.d_a50, p.d_a5c) == (1 << (p.w04 & 15) if human else 0, int(human), 0, 95)
+
+
+@needs_data
+def test_the_party_options_of_every_player_survive_a_stream_only_load():
+    w, a, _ = fight()
+    for i, p in enumerate(w.players.values()):
+        p.formation, p.autocast = i % 3, 8 + i
+    save = M.world_to_save(w)
+    for p in SS.ServerStream.parse(save.stream).players:
+        i = list(w.players).index(p.w04)
+        assert p.stats_block == bytes(0x1F) + bytes([(0, 2, 1)[i % 3], 8 + i]) + bytes(3)
+    v = M.world_from_save(without_blob(save), a).world
+    assert [(p.formation, p.autocast) for p in v.players.values()] == [(p.formation, p.autocast) for p in w.players.values()]
