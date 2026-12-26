@@ -697,9 +697,9 @@ def structure_footprint(s, stats):
 class World:
     """`cells` (h, w) uint16 runtime tile values, `heights` (h, w) int8 (one
     signed byte per vertex, 1 px each), `terrain` the raw Tiles (dirt bit kept)
-    the block layer reads (default `cells`).  Campaign maps are square (spec
-    decision 8); other shapes are accepted here for the view tests (the exe's
-    grid of a non-square map is 256 wide, FUN_00553b30, not modelled)."""
+    the block layer reads (default `cells`).  Any width and height: the exe
+    treats both axes on their own (docs/formats/map.md "Width != height"); all
+    shipped maps are square."""
 
     def __init__(self, cells, heights, name="", terrain=None, seed=DEFAULT_SEED):
         self.cells = np.asarray(cells, np.uint16)

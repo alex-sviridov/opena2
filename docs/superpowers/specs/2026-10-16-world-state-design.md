@@ -42,8 +42,8 @@ moved. Fully testable headless (no pygame import anywhere in this path).
    tests is a scalar re-implementation of the map.md text written inside the test.
 7. ~~Later structure wins on shared present cells.~~ **Superseded by REA (see Implementation
    notes): the first structure wins and the registration of the later one stops.**
-8. Squares only: `passability.block_layer` raises on non-square maps; all 46 campaign maps
-   are square. The synthetic world must be square too.
+8. ~~Squares only: `passability.block_layer` raises on non-square maps.~~ **Superseded: any
+   shape works (docs/formats/map.md "Width != height").** All 46 campaign maps are square.
 
 ## MapObject (dataclass, mutable fields only where the sim may change them)
 ```
@@ -158,9 +158,8 @@ REA results (objdump of the GOG exe 1.01, routine addresses in map.md part 4):
   not occur at load, the structures are built before any unit, map.md part 4).
 
 Deviations and choices:
-- `World` accepts non-square arrays (decision 8 said raise) because the G1 view tests use 24 x 20
-  worlds; the block layer works for any shape here (the exe uses a 256-wide grid for non-square
-  maps, not modelled). Campaign maps are all square.
+- `World` accepts non-square arrays (decision 8 said raise), as the exe does. Campaign maps are
+  all square.
 - An unknown structure type (not in data.bin) gets one solid cell and `hp_max` 1000; none occurs
   in the 46 maps (no unknown type of any kind).
 - Entities have no `seq` in `dump`; `known` is dumped as 0/1; `world.report.counts` keys are

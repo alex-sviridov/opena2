@@ -42,7 +42,7 @@ def alm(w, h, tiles, version=1600, gen=None, tag=7, **kw):
     """Whole file; section 0 declared 16 bytes shorter than what the reader consumes."""
     gen = gen if gen is not None else general(w, h, version, **kw)
     secs = [(0, gen[:-16]), (1, struct.pack("<%dH" % len(tiles), *tiles)),
-            (2, bytes(range(w * h))), (3, bytes([1]) * (w * h))]
+            (2, bytes(k & 0xFF for k in range(w * h))), (3, bytes([1]) * (w * h))]
     body = b""
     for k, (sid, data) in enumerate(secs):
         body += struct.pack("<5I", tag, 20, len(data), sid, 99) + data

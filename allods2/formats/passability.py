@@ -105,11 +105,9 @@ def block_layer(terrain, objects):
     kept: the server reads the file's tiles, not the runtime copy) and the
     Objects layer (byte != 0 = object).  Order as FUN_00554626: dirt -> 1;
     terrain type Mountain -> 1; water -> 1 (`terrain_base`); object -> 5
-    (replaces); then the 8-cell border -> 0x1F (FUN_00553b30).  Square maps
-    only (all campaign maps)."""
-    h, w = terrain.shape
-    if h != w:
-        raise NotImplementedError("non-square maps use a 256-wide grid (FUN_00553b30)")
+    (replaces); then the 8-cell border -> 0x1F (FUN_00553b30).  Any shape:
+    for width != height the exe also marks the rims of its whole 256 x 256 grid,
+    all outside the map or inside its border (docs/formats/map.md "Width != height")."""
     blk = terrain_base(terrain)
     blk[objects != 0] = B_GROUND | B_OBJECT
     blk[:BORDER, :] = blk[-BORDER:, :] = B_BORDER

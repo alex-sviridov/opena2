@@ -76,9 +76,15 @@ def test_mover_masks():
     assert not low[0, 0] and not walker[0, 0]
 
 
-def test_non_square_maps_are_refused():
-    with pytest.raises(NotImplementedError):
-        P.block_layer(np.zeros((16, 24), np.uint16), np.zeros((16, 24), np.uint8))
+@pytest.mark.parametrize("h, w", [(24, 40), (40, 24)])
+def test_non_square_maps_get_the_same_border(h, w):
+    t, o = np.full((h, w), cell(2, 0, 3), np.uint16), np.zeros((h, w), np.uint8)
+    t[h - 9, w - 9] = cell(8, 0, 0)                                  # the last playable cell: water
+    b = P.block_layer(t, o)
+    want = np.full((h, w), 0x1F, np.uint8)
+    want[8:h - 8, 8:w - 8] = 0
+    want[h - 9, w - 9] = 1
+    assert (b == want).all()
 
 
 def test_cost_layer_and_missing_tiles():

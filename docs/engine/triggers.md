@@ -401,8 +401,8 @@ the creature's mover byte (`brain+5`: 0x41 walker, 0x44 ghost / bee, 0x82 flyer,
 only through the stamp bits 0x40 / 0x80 of the live layer, which are the stamp slots of the cell records ([simulation §7.4](simulation.md)); a unit that lost a first-come race
 for its cell holds no stamp and does not block, and a dying unit keeps its stamps until removal. The teleport check `FUN_0055a928` (instants 27, the Teleportation
 spell) uses the same `FUN_005563ca`. Engine: `place.cell_free(world, u, x, y)` (static = `World.blocked`, live = `World.slots.stamp`), `place.find_place`, `place.clamp`;
-the old engine rule (any unit on the cell blocks) was INFERRED and is gone. Cells outside the map are unreachable from the search (the clamp); the grid reads 0 beyond a
-square map and 0x1f in the outermost 8 rows / columns of a non-square one (`FUN_00553b30`).
+the old engine rule (any unit on the cell blocks) was INFERRED and is gone. Cells outside the map are unreachable from the search (the clamp); the 256 x 256 grid reads 0
+beyond the map, and for width != height 0x1f in its own outermost 8 rows / columns (`FUN_00553b30`, [map.md](../formats/map.md#width--height)).
 
 ## 11. The end of the mission, Scenario.dll and the client flow
 

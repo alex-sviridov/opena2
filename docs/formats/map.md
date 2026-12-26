@@ -243,8 +243,7 @@ the raw file values; fog bits are 0):
 4. Objects block byte ≠ 0 → **5** (replaces the above; every object blocks,
    `objects.reg` has no passability field);
 5. afterwards `FUN_00553b30` writes `0x1F` over the 8-cell border on all
-   sides (square maps; a non-square map uses the 256 × 256 rims, not
-   reproduced, no campaign map needs it).
+   sides, whatever the shape ([Width != height](#width--height)).
 
 Then the layer is copied to `+0x20000`. Data (46 maps): the playable-area
 values are only 0, 1, 5; walkers can enter 21 % (maps 93–96) to 89 % of it.
@@ -275,6 +274,34 @@ API: `Map.block`, `Map.passability(movement_type)` (bool), `Map.cost(costs)`,
 (bit 0) / yellow (objects) / magenta (border) render of `10.alm` follows
 the water/mountain shapes and the placed objects (`out/maps/10_block.png`,
 local only).
+
+### Width != height
+
+All 46 campaign maps and the 11 loose `.alm` are square. The exe keeps the two
+axes apart everywhere the single-player game reads them (CONFIRMED unless
+marked), so a map of any shape works, and the engine does the same:
+
+| Place | Exe |
+|---|---|
+| Server grids | 256 × 256, cell `y << 8 \| x` for every map; `FUN_00554626` copies from `y·width + x`; playable rect 8, 8, width−9, height−9; width / height at `+0x50000` / `+0x50004` |
+| Border `0x1F`, `FUN_00553b30` | square: the 8 outer cells per side. Otherwise first the 8-cell rims of the whole 256 × 256 grid, then the map's own right columns (`0x553c95`) and bottom rows (`0x553cf1`). In the map the result is the same; the extra marks are outside it (or in its border when a side is over 248) and out of reach |
+| Path walk back, target clamps | `0x54e67e`, `0x54e978`; `0x54fced`–`0x54fe47`, `0x558cff`: x by width, y by height |
+| AI threat grid `FUN_0055aca2` | fixed blocks of 8 × 8 cells, 0x88-byte rows; never reads the map size |
+| Client map | `w·h` buffers with stride width (`0x534512`); light `FUN_004a5dd2` over 1..w−2, 1..h−2 |
+| Draw window, scroll limits | `0x41b478` / `0x41b4d8`; width−8−W (`0x41f000`), height−8−H (`0x41f020`) |
+| Minimap `FUN_004ab96c` | image (width−16) × (height−16), one zoom from the longer side (`0x4abc44`), size and centring per axis; clicks bounded per axis (`0x4ace40`) |
+
+Width alone stands for both axes in two places only: `0x530639` / `0x53065a`
+(the multiplayer quest generator `FUN_005303ed`) and `FUN_00564b3f` (width / 2 =
+the number of random item sacks of `FUN_00564b5a`; its caller `0x52aafd` is
+gated by `[0x6044c4]+0x74`, INFERRED multiplayer). Not built: multiplayer is
+out of scope.
+
+DECISION: outside the map the engine has no cells. The server grid of the exe
+does (0, or the 256-grid rims above), but the playable-rect clamps keep every
+order and search away from them.
+
+Tests: `tests/test_engine_nonsquare.py` (wider and taller).
 
 ### VERIFY IN GAME
 
