@@ -63,7 +63,7 @@ def test_script_through_a_real_mission_and_back(tmp_path, monkeypatch):
     at = lambda pg, k: (lambda r: (r.x + r.w // 2, r.y + r.h // 2))(pg.screen_rect(next(w for w in pg.widgets() if w.key == k)))
     esc = key(pygame.K_ESCAPE)
     script += [[]] * 3 + [esc, [], click(centre(button_rect(menu, 2))), [], click(at(gp, "day_night")), [], click(at(gp, "ok")), [],       # Game Options: day / night off, OK
-                          [], esc, [], click(centre(button_rect(menu, 3))), [], click(at(sp, "stop")), [], key(pygame.K_ESCAPE), [],      # Sound Options: music off, ESC
+                          [], esc, [], click(centre(button_rect(menu, 3))), [], click(at(sp, "acknowledgement")), [], click(at(sp, "return")), [],      # Sound Options: Acknowledgments off, Return
                           [], esc, [], click(centre(end_quest)), [], click(centre(exit_to_menu)), [], click(exit_btn)]
     feed = iter(script)
     from engine.sim import TickClock
@@ -92,7 +92,7 @@ def test_script_through_a_real_mission_and_back(tmp_path, monkeypatch):
     monkeypatch.setattr(Shell, "go", lambda self, t, **k: (went.append(t), go(self, t, **k))[1])
     assert cli.shell_cmd(a, p) == 0
     saved = S.load()
-    assert saved.day_night is False and saved.music_enabled is False        # both windows ran inside the mission and wrote the file
+    assert saved.day_night is False and saved.acknowledgement is False        # both windows ran inside the mission and wrote the file
     assert went == ["newgame", "chargen", "locations", "game", "menu", "quit"] and fallback == []     # left through the in-game menu and the Exit button, not by closing the window
     assert seen and seen[0]                                        # the world existed while the game screen ran
     final = json.load(open(tmp_path / "session" / "final.json"))

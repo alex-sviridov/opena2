@@ -57,6 +57,13 @@ def make_services(a, audio, settings, parser_args=None):
         if audio is not None:
             audio.set_playlist(name)
 
+    def tracks():
+        return audio.tracks() if audio is not None else ()
+
+    def music_track(index):
+        if audio is not None:
+            audio.music_track(index)
+
     def apply(s):
         if audio is not None:
             audio.apply_settings(s.override(mute=True if getattr(a, "mute", False) else None))
@@ -71,7 +78,7 @@ def make_services(a, audio, settings, parser_args=None):
     def pcm_stop():
         if audio is not None and hasattr(audio, "pcm_stop"):
             audio.pcm_stop()
-    return Services(sound=sound, stop=stop, loop=loop, speech=speech, music=music, log=log.info, apply_settings=apply, save_settings=save, pcm=pcm, pcm_stop=pcm_stop)
+    return Services(sound=sound, stop=stop, loop=loop, speech=speech, music=music, tracks=tracks, music_track=music_track, log=log.info, apply_settings=apply, save_settings=save, pcm=pcm, pcm_stop=pcm_stop)
 
 
 class ShellGame:

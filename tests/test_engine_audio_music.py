@@ -107,6 +107,18 @@ def test_music_off_fades_and_on_restarts_a_disabled_state_never_plays():
     assert off.set_enabled(True).action == "play"
 
 
+def test_sound_options_play_opens_the_selected_track_and_a_second_stop_cuts_the_fade():
+    m = state()
+    m.start_mission()
+    i = m.index
+    assert m.play_track(i) is None and m.playing                       # the current track goes on
+    assert m.play_track((i + 1) % len(m.playlist)).action == "play" and m.index == (i + 1) % len(m.playlist)
+    assert m.stop_track().action == "fade" and not m.enabled
+    assert m.stop_track().action == "stop" and m.stop_track() is None
+    assert m.play_track(m.index).action == "play" and m.enabled        # after a stop the same track opens again
+    assert m.play_track(99) is None
+
+
 def test_the_music_uses_only_its_own_rng():
     from engine.sim.rng import Rng as SimRng
     assert SimRng is Rng                                                    # the class is shared; the instances are not

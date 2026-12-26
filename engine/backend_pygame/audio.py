@@ -142,6 +142,16 @@ class NullAudio:
     def set_music_enabled(self, on):
         self._decide(self.director.music.set_enabled(on))
 
+    def tracks(self):
+        """The current playlist (game paths); empty without a music device."""
+        return self.director.music.playlist
+
+    def music_track(self, index):
+        """Sound Options Play (`index`) / Stop (None)."""
+        self.settings.music_enabled = index is not None
+        m = self.director.music
+        self._decide(m.stop_track() if index is None else m.play_track(index))
+
     def _decide(self, decision):
         if decision is not None:
             self.decisions.append(decision)
@@ -245,6 +255,9 @@ class Audio(NullAudio):
         except Exception:           # noqa: BLE001  pygame.error, a missing driver, ImportError: no device = silent
             self.ok = False
 
+    def tracks(self):
+        return super().tracks() if self.ok else ()
+
     def sound_of(self, path):
         """The cached `mixer.Sound` of a game wav (decoded through `Sound.to_wav`), None when it cannot be made."""
         if path not in self._sounds:
@@ -307,7 +320,7 @@ class Audio(NullAudio):
 
     def apply_settings(self, s):
         """New stored values (the options screen): the buses, the music volume and its on / off take effect at once."""
-        for k in ("sfx", "speech", "music", "mute", "music_enabled"):
+        for k in ("sfx", "speech", "music", "mute", "music_enabled", "acknowledgement"):
             setattr(self.settings, k, getattr(s, k))
         self.set_music_enabled(s.music_enabled)
         if self.ok and self.music is not None:

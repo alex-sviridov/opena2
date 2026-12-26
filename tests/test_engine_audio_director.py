@@ -126,6 +126,14 @@ def test_order_voice_plays_at_the_unit_on_the_speech_bus_with_cooldown_and_ignor
     assert d.frame(20000, w, V, [MoveUnits(1, (1,), (5, 5))], skip_voice=True) == []                                               # the skip rule
 
 
+def test_the_acknowledgments_check_silences_the_order_voices():
+    d = director()
+    d.settings.acknowledgement = False
+    assert d.frame(0, world([unit(1)]), V, [MoveUnits(1, (1,), (5, 5))]) == []
+    d.settings.acknowledgement = True
+    assert len(d.frame(1, world([unit(1)]), V, [MoveUnits(1, (1,), (5, 5))])) == 1
+
+
 def test_move_voice_is_skipped_when_the_chosen_unit_was_already_walking():
     """`0x418c99`: `view+0x78 == 1` is the unit's state at the previous animate; the skip stamps nothing."""
     h = unit(1)

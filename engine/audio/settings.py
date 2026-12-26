@@ -11,7 +11,7 @@ from .mix import mb_to_percent, percent_to_mb
 
 DEFAULT_PERCENT = 74            # about the exe's -700 mB default (`percent_to_mb(74)` = -676)
 ENV = "ALLODS2_SETTINGS"
-BOOLS = ("mute", "music_enabled", "day_night", "smoothing", "shadows", "lighting", "animation", "show_health", "flying_damage", "tips", "message_colours")
+BOOLS = ("mute", "music_enabled", "day_night", "smoothing", "shadows", "lighting", "animation", "show_health", "flying_damage", "tips", "message_colours", "acknowledgement")
 RANGES = {"formation": 2, "retreat": 2, "autocasting": 0x3F}       # the party options: formation 0 off / 1 auto / 2 on, retreat mode 0 never / 1 low / 2 medium, the auto-cast byte
 
 
@@ -32,6 +32,7 @@ class Settings:
     flying_damage: bool = True          # ShowFlyingHP (client `+0xabc`)
     tips: bool = True                   # TipsMode `0x622774` (default 1): the tips windows of the shell (`shell/tipswin.py`)
     message_colours: bool = False       # MessageColors `0x622818` (the Game Options check "Join", Ctrl+C): the alternative colour tables (`ui/orders.py` `MessageLine.alternative`)
+    acknowledgement: bool = True        # Acknowledgement `0x622778` (default 1, ctor `0x441318`): the order and selection voices (`FUN_0041da16`)
     formation: int = 1                  # Formation Mode `0x62275c`: 0 off, 1 auto (default, CONFIRMED ctor `0x402db0` view+0xab0), 2 on
     retreat: int = 0                    # Retreat Mode `0x622760`: 0 never (default, CONFIRMED client ctor `0x402db0` view+0xab4), 1 low health, 2 medium
     autocasting: int = 0x19             # AutoCasting `0x62277c`, default 0x19 (CONFIRMED): 8 heal, 0x10 / 0x20 buff levels, 1 / 2 / 4 own / allies / neutral

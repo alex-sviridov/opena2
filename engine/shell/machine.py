@@ -47,6 +47,8 @@ class Services:
     stop: Callable = _nothing               # (path): cut the UI sound `path` when it still plays (a town scene's slot stop)
     loop: Callable = _nothing               # (path or None): the one looping UI sound (a town scene's entry loop); None stops it
     music: Callable = _nothing              # (playlist name)
+    tracks: Callable = _nothing             # () -> the game paths of the current playlist (the Sound Options track list); None / empty = no music
+    music_track: Callable = _nothing        # (index or None): Play track `index` of the current playlist / Stop
     log: Callable = _nothing                # (line)
     start_game: Callable = None             # (params dict) -> a session object with `.world` and `.run() -> reason`; None = no game possible
     apply_settings: Callable = _nothing     # (Settings): the values take effect now (the sound sliders are live)

@@ -220,7 +220,7 @@ The engine plays every unit event (the former `dropped:fog` rule is gone).
 | victory (`0x41d`) | hard stop of the music (`0x48da92`), mission torn down, then `[map]` |
 | defeat dialog (`0x431`), complete dialog (`0x430`), pause, menu | **music continues** |
 | quit to menu (`0x421`) | new playlist: the old one is hard-stopped (`0x459f2f`) |
-| options: music off (`0x478`) | fade 2000 ms (`0x459d68(2000, 8000)`) if playing; music on (`0x477`) starts the current playlist |
+| options: music off (`0x478`) | fade 2000 ms (`0x459d68(2000, 8000)`) if playing; music on (`0x477`) opens the selected track of the current playlist (nothing when it is already playing); a second off during the fade is a hard stop |
 
 No crossfade and no silence gap between tracks; the only fade is the music-off one. Mission playlist order is the B00..B16 table `0x5f3bc8`; a theme id **is the index** into it.
 `MusicEnabled` 0 or `-nomusic` = never started. The shell ([shell.md](shell.md)) requests `menu` (main menu, options) and `chrgen` (new game) through `set_playlist(name)`, the game screen starts the mission playlist and leaving a mission

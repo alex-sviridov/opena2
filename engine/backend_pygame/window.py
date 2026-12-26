@@ -611,8 +611,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
             from .optionsview import default_services, run_options
             settings = settings if settings is not None else settings_mod.load()
             store_options(settings, options, ui, ordering)      # the window shows what the Ctrl keys changed
-            services = dataclasses.replace(option_services or default_services(audio),
-                                           music=lambda name: audio.start_mission(music_zones, camera) if audio is not None else None)
+            services = option_services or default_services(audio)
             before = dataclasses.replace(settings)
             result, closed = run_options(page, screen, backdrop, settings, services, fs, audio=audio)
             if closed:

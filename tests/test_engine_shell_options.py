@@ -13,6 +13,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 from allods2.common import as_fs  # noqa: E402
 from engine.audio import settings as S  # noqa: E402
 from engine.shell import Key, Move, Press, Release  # noqa: E402
+from engine.shell import options as O  # noqa: E402
 from engine.shell.options import NOT_BUILT, OptionsPages, load_texts  # noqa: E402
 from shell_scenarios import Recorder  # noqa: E402
 
@@ -177,10 +178,72 @@ def test_sound_sliders_are_live_and_saved_when_the_page_is_left():
 def test_play_and_stop_toggle_the_music_and_buttons_click():
     pg, rec = make("sound")
     click(pg, centre(pg, "stop"))
-    assert pg.settings.music_enabled is False and rec.applied[-1]["music_enabled"] is False
+    assert pg.settings.music_enabled is False and rec.playing == [None]
     click(pg, centre(pg, "play"))
-    assert pg.settings.music_enabled is True and rec.music == ["menu"]
+    assert pg.settings.music_enabled is True and rec.playing == [None, 0] and rec.music == []
     assert rec.sounds.count(2) == 2                                             # every text-button press makes the dialog click
+
+
+def list_pos(pg, row):
+    f = pg.frame()
+    return f.x + O.TRACKS[0] + 20, f.y + O.TRACKS[1] + 2 + row * 19 + 9
+
+
+def test_the_track_list_selects_a_row_and_play_starts_it():
+    pg, rec = make("sound")
+    assert [t for t in pg.tracks.rows][-1] == "" and all(pg.tracks.rows[:5]) and pg.tracks.sel == 0        # the titles of tunes.txt; an unknown file has none
+    pg.event(Press(*list_pos(pg, 2)))
+    assert pg.tracks.sel == 2 and rec.playing == [] and pg.focus == "list"      # selecting does not play
+    pg.event(Move(*list_pos(pg, 1)))
+    assert pg.tracks.sel == 1                                                   # the held button selects under the pointer
+    pg.event(Release(*list_pos(pg, 1)))
+    pg.event(Move(*list_pos(pg, 3)))
+    assert pg.tracks.sel == 1
+    for _ in range(4):
+        pg.event(Key("down"))
+    assert pg.tracks.sel == 5 and pg.tracks.top > 0
+    click(pg, centre(pg, "play"))
+    assert rec.playing == [5]
+
+
+def test_acknowledgements_are_stored_by_the_return_button_only():
+    for leave, stored in ((Key("escape"), True), (Key("return"), False)):
+        pg, rec = make("sound")
+        click(pg, centre(pg, "acknowledgement"))
+        assert pg.acknowledgement is False and pg.settings.acknowledgement is True
+        pg.event(Move(0, 0))
+        pg.event(leave)
+        assert pg.done and pg.settings.acknowledgement is stored and rec.saved[-1]["acknowledgement"] is stored
+
+
+def test_the_sound_page_without_music_disables_its_widgets():
+    rec = Recorder()
+    rec.playlist = []
+    pg, _ = make("sound", rec=rec)
+    for key in ("play", "stop", "music"):
+        assert pg.at(*centre(pg, key)) is None
+        click(pg, centre(pg, key))
+    assert rec.playing == [] and rec.applied == [] and pg.at(*centre(pg, "sfx")) is not None
+
+
+def test_sound_page_keyboard_focus():
+    pg, rec = make("sound")
+    assert pg.focus == "return"
+    seen = []
+    for _ in range(8):
+        seen.append(pg.focus)
+        pg.event(Key("tab"))
+    assert seen == ["return", "acknowledgement", "list", "play", "stop", "music", "sfx", "speech"] and pg.focus == "return"
+    pg.event(Key("up"))
+    assert pg.focus == "play"
+    pg.event(Key("return"))
+    assert rec.playing == [0] and not pg.done                                   # Enter on the focused button presses it
+    pg.event(Key("down"))
+    pg.event(Key("right"))
+    assert pg.focus == "speech"
+    before = pg.settings.speech
+    pg.event(Key("left"))
+    assert pg.settings.speech == before - pg.step(widget(pg, "speech")) and pg.focus == "speech"
 
 
 def test_options_persist_across_restarts(tmp_path, monkeypatch):

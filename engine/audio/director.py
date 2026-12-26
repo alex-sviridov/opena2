@@ -106,6 +106,8 @@ class Director:
     def command(self, cmd, world, view, skip=False):
         """`FUN_0041da16` for a command of the viewing player (AI commands and other players' commands are silent)."""
         name = type(cmd).__name__
+        if not self.settings.acknowledgement:               # the Acknowledgments check of Sound Options (`0x41da50`)
+            return None
         if name not in COMMAND_VOICE or getattr(cmd, "ai", False) or getattr(cmd, "player_id", None) != self.viewer:
             return None
         units = [u for u in (world.units.get(i) for i in getattr(cmd, "unit_ids", ())) if u is not None]

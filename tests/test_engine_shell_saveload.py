@@ -12,7 +12,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 from engine import saveslots as SS  # noqa: E402
 from engine import savegame  # noqa: E402
 from engine.shell import GRAPH, Key, Move, Press, Release, Shell  # noqa: E402
-from engine.shell import saveload as SL  # noqa: E402
+from engine.shell import listbox as LB, saveload as SL  # noqa: E402
 from engine.shell.scene import Fill, Shade, Text  # noqa: E402
 from helpers import GFS, needs_graphics  # noqa: E402
 from shell_scenarios import Recorder, button_centre, click, click_region, make_shell, map_walk, to_menu  # noqa: E402
@@ -540,7 +540,7 @@ def test_load_from_the_scene_menu_replaces_the_running_game(tmp_path):
 def test_scroll_bar_frames_and_the_thumb_follow_the_selected_row():
     """`0x4da80f` (vertical) with the position and count of `0x4d8edf`."""
     def frames(pos, count):
-        return [(o.frame, o.x, o.y, o.shadow) for o in SL.scroll_bar_ops(100, 50, 144, pos, count)]
+        return [(o.frame, o.x, o.y, o.shadow) for o in LB.scroll_bar_ops(100, 50, 144, pos, count)]
     ops = frames(0, 1)
     assert ops[:2] == [(0x12, 104, 54, 4), (0x12, 100, 50, 0)]
     assert [y for f, _, y, s in ops if f == 0x13 and not s] == [50 + 24 * k for k in range(1, 6)]

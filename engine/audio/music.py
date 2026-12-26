@@ -47,7 +47,7 @@ class MusicState:
         self.rng, self.enabled = rng, enabled
         self.playlist, self.index, self.theme, self.zones = (), -1, -1, ()
         self.mission = False
-        self.playing = False
+        self.playing = self.fading = False
 
     # -- starts ---------------------------------------------------------
     def _open(self, i, gapless=False):
@@ -55,7 +55,7 @@ class MusicState:
         if not self.enabled:
             self.playing = False
             return None
-        self.playing = True
+        self.playing, self.fading = True, False
         return Decision("play", self.playlist[i], i, gapless)
 
     def _start(self, playlist):
@@ -108,9 +108,24 @@ class MusicState:
         was, self.enabled = self.enabled, bool(on)
         if was and not self.enabled:
             if self.playing:
-                self.playing = False
+                self.playing, self.fading = False, True
                 return Decision("fade", fade_ms=FADE_MS)
             return None
         if not was and self.enabled and self.playlist:
             return self._open(self.index if self.index >= 0 else 0)
         return None
+
+    def play_track(self, i):
+        """Sound Options Play (`0x477`): enabled, track `i` of the current playlist; the current track goes on when it is still playing.  DECISION: after a Stop it starts from its
+        beginning (the exe restores the volume of its stream)."""
+        self.enabled = True
+        if not 0 <= i < len(self.playlist) or (i == self.index and self.playing):
+            return None
+        return self._open(i)
+
+    def stop_track(self):
+        """Sound Options Stop (`0x478`): a playing track fades, a fading one is cut; disabled."""
+        if self.playing or not self.fading:
+            return self.set_enabled(False)
+        self.enabled = self.fading = False
+        return Decision("stop")

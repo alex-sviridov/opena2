@@ -4,12 +4,12 @@ menu has no way to them, so the shell has no options screen).  `OptionsPages` is
 
 * Game Options (`FUN_004417fa`): every widget of the original at its dialog-relative rect (L2 added Tips, Join, the AutoCast checks and the three radio groups); **OK applies** (and saves),
   Cancel / ESC discards (`FUN_00442e8b`);
-* Sound Options (`FUN_0043cacb`): the three volume sliders, Play / Stop for the music and the original's rects; the sliders act **live and are not reverted** by leaving
-  (CONFIRMED), the file is written when the page is left; releasing the SFX slider plays the test sound `sfx[100]`.
+* Sound Options (`FUN_0043cacb`): the track list (the current playlist, titles from `tunes.txt`), Play (the selected track) / Stop, the Acknowledgments check (the order and
+  selection voices; stored by the Return button only) and the three volume sliders; the sliders act **live and are not reverted** by leaving (CONFIRMED), the file is written when
+  the page is left; releasing the SFX slider plays the test sound `sfx[100]`.
 
 Frame sizes follow `FUN_004dc4fc` (`w' = ((w - 8) / 0x60) * 0x60 + 8`, `h' = ((h - 0x68) / 0x40) * 0x40 + 0x68`, centred on the real screen).
-Not built (listed in shell.md 5.3): the track list and Acknowledgments check, the Random Order widget (the exe never builds it), and the volume
-ranges of the exe (the engine's sliders are the K11 percent scale)."""
+Not built (listed in shell.md 5.3): the Random Order widget (the exe never builds it) and the volume ranges of the exe (the engine's sliders are the K11 percent scale)."""
 
 import copy
 from dataclasses import dataclass
@@ -19,20 +19,21 @@ from allods2.common import as_fs
 from engine.ui.layout import Rect
 from engine.ui.orders import MainText
 
-from .events import Key, Move, Press, Release
-from .scene import Button, Frame, Scene, Sprite, Text
+from .events import Key, Move, Press, Release, Wheel
+from .listbox import BTN, SCRLBARS, SHADOW, Focus, Fonts, SlotList, list_key, list_ops
+from .scene import Button, Frame, Scene, Shade, Sprite, Text
 
 UI_SOUND = 2                                    # `click`: the dialog text buttons' press (audio.md 2.4)
 SLIDER_TEST = 100                               # `sfx[100]` (`0x420eb0(100)`), the slider test sample
 RADIOB = "graphics/interface/radiob.256"       # frames 2 / 3 = check box off / on (`0x4d757c`)
-SCRLBARS = "graphics/interface/scrlbars.256"   # 24x24 frames (CONFIRMED draw `0x4da80f`, horizontal): left 0 (3 pressed), rail 7, right 8 (11 pressed), thumb 10
 LEFT_END, LEFT_PRESSED, RAIL, RIGHT_END, RIGHT_PRESSED, THUMB = 0, 3, 7, 8, 11, 10
 BOX_OFF, BOX_ON = 2, 3
-SHADOW = 4                                      # the darken level of every widget shadow (`0x1c(x, y, frame, 4, 0)`)
-BTN = 24                                        # the width of the end frames
+DISABLED = 3                                    # the darken level of a disabled widget, over its rect grown by 1 px (shell.md 5.1)
+MUSIC_WIDGETS = ("play", "stop", "music")       # disabled without a music device or with an empty playlist (`0x43d0c3`..)
 CHECK_CAPTION_DX = 30                           # `0x4d757c`: the caption at left + 6 + the width of frame 0 (24), top + 5
 GAME, SOUND = "game", "sound"
 GAME_SIZE, SOUND_SIZE = (584, 424), (488, 360)        # snapped (`FUN_004dc4fc`): 600x480 -> 584x424
+TRACKS = (0x28, 0x50, SOUND_SIZE[0] - 0x68, 0x4C)     # the track list: 4 rows of 19 of the constructor's (0x28, 0x50)-(w' - 0x40, 0xaa); the scroll bar is right of it
 RADIO_OFF, RADIO_ON = 0, 1                      # CONFIRMED `0x4d7e04` (the radio group paint): `radiob.256` frames 0 / 1 = off / on, 24x24
 RADIO_ROW, RADIO_TOP = 24, 0x120                # the row pitch = the height of frame 0; the group rect (l, 0x120)-(r, 0x168) = 3 rows, its caption label is the 0x18 above it (0x108)
 RADIO_CAPTION_TOP, RADIO_CAPTION_H = 0x108, 0x18
@@ -60,16 +61,29 @@ class W:
 
 
 def load_texts(fs):
-    """`dialogs.txt` and `patch.txt` as `MainText` (empty lines without a file system)."""
+    """`dialogs.txt` and `patch.txt` as `MainText` (empty lines without a file system), and what the track list needs: "tunes" and "fonts"."""
     if fs is None:
-        return {"dialogs": MainText(), "patch": MainText()}
+        return {"dialogs": MainText(), "patch": MainText(), "tunes": {}, "fonts": Fonts(None)}
     fs = as_fs(fs)
-    return {n: MainText.load(fs, p) for n, p in (("dialogs", "main/text/dialogs.txt"), ("patch", "patch/patch.txt"))}
+    t = {n: MainText.load(fs, p) for n, p in (("dialogs", "main/text/dialogs.txt"), ("patch", "patch/patch.txt"))}
+    return {**t, "tunes": load_tunes(fs), "fonts": Fonts(fs)}
 
 
-class OptionsPages:
+def load_tunes(fs):
+    """`main/text/tunes.txt` (`<file>=<title>` lines, `0x475420`): file name -> title."""
+    try:
+        lines = bytes(fs.read("main/text/tunes.txt")).decode("cp1251", "replace").splitlines()
+    except (OSError, KeyError, ValueError):
+        return {}
+    return {k.strip().lower(): v.strip() for k, eq, v in (line.partition("=") for line in lines) if eq}
+
+
+class OptionsPages(Focus):
     """One options window at a time over a screen of `size`; `done` is set when it closes (`result`: ok / cancel / return).  `settings` is edited in place
-    (the game page through a draft); `services` supplies `sound`, `apply_settings` (live values), `save_settings`, `music`."""
+    (the game page through a draft); `services` supplies `sound`, `apply_settings` (live values), `save_settings`, `tracks` (the current playlist) and `music_track`."""
+    links = {("play", "up"): "acknowledgement", ("stop", "up"): "acknowledgement", ("acknowledgement", "down"): "play",       # `0x43d25d`-`0x43d302`, `0x43d82c`-`0x43d881`
+             ("play", "down"): "return", ("stop", "down"): "return", ("return", "up"): "play", ("play", "right"): "stop", ("stop", "left"): "play",
+             ("return", "right"): "speech", ("music", "down"): "sfx", ("sfx", "down"): "speech", ("sfx", "up"): "music", ("speech", "up"): "sfx"}
 
     def __init__(self, texts, size, settings, services, page=GAME):
         self.texts, self.size, self.settings, self.services = texts, size, settings, services
@@ -78,6 +92,13 @@ class OptionsPages:
         self.hot = self.pressed = self.dragging = None
         self.side = None                                # "left" / "right": the end region held down (the pressed end frames 3 / 11)
         self.done, self.result = False, None
+        self.fonts = texts.get("fonts") or Fonts(None)
+        self.acknowledgement = settings.acknowledgement         # the check's own value: Return stores it, ESC does not (`0x476`)
+        self.listing = False                            # the button is held over the list: it selects under the pointer
+        tunes = texts.get("tunes", {})
+        paths = (services.tracks() or ()) if page == SOUND else ()
+        self.tracks = SlotList(TRACKS, [tunes.get(p.rsplit("/", 1)[-1].lower(), "") for p in paths])      # row 0 is selected, not the playing track (`+0x6c` = 0)
+        self.focus = "return" if page == SOUND else None        # the first child the builder adds
 
     def d(self, i):
         return self.texts["dialogs"].line(i)
@@ -120,14 +141,16 @@ class OptionsPages:
             return ws
         w = f.w
         return [W("label", (0x28, 0x14, w - 0x50, 0x19), self.d(7), flags=2),
-                W("button", (0x28, 0x100, 0x64, 0x18), self.d(0xD), "play"),
-                W("button", (0x96, 0x100, 0x66, 0x18), self.d(0xF), "stop"),
+                W("label", (0x28, 0x3C, w - 0x50, 0x12), self.d(0x8F)),
                 W("button", (0x28, 0x122, 0xD4, 0x18), self.d(0), "return"),
-                W("label", (0x102, 0xAF, w - 0x28 - 0x102, 0x0F), self.d(0x10)),
+                W("check", (0x28, 0xBE, 0xD4, 0x18), self.d(0xA5), "acknowledgement"),
+                W("button", (0x28, 0x100, 0x64, 0x18), self.d(0xC), "play"),
+                W("button", (0x96, 0x100, 0x66, 0x18), self.d(0xE), "stop"),
+                W("label", (0x102, 0xAF, w - 0x28 - 0x102, 0x0F), self.d(0x10), flags=2),
                 W("slider", (0x102, 0xBE, w - 0x28 - 0x102, 0x18), "", "music", PERCENT),
-                W("label", (0x102, 0xE0, w - 0x28 - 0x102, 0x0F), self.d(0x11)),
+                W("label", (0x102, 0xE0, w - 0x28 - 0x102, 0x0F), self.d(0x11), flags=2),
                 W("slider", (0x102, 0xF0, w - 0x28 - 0x102, 0x18), "", "sfx", PERCENT),
-                W("label", (0x102, 0x113, w - 0x28 - 0x102, 0x0F), self.d(0x12)),
+                W("label", (0x102, 0x113, w - 0x28 - 0x102, 0x0F), self.d(0x12), flags=2),
                 W("slider", (0x102, 0x122, w - 0x28 - 0x102, 0x18), "", "speech", PERCENT)]
 
     def screen_rect(self, w):
@@ -135,11 +158,24 @@ class OptionsPages:
         x, y, ww, hh = w.rect
         return Rect(f.x + x, f.y + y, ww, hh)
 
+    def enabled(self, w):
+        """Play, Stop and the music slider need a playlist (none = no music device); everything else is always on."""
+        return self.page == GAME or w.key not in MUSIC_WIDGETS or bool(self.tracks.rows)
+
     def at(self, x, y):
         for w in self.widgets():
-            if w.kind in ("button", "check", "slider", "radio") and self.screen_rect(w).contains(x, y):
+            if w.kind in ("button", "check", "slider", "radio") and self.enabled(w) and self.screen_rect(w).contains(x, y):
                 return w
         return None
+
+    def focus_children(self):
+        f = self.frame()
+        tx, ty, tw, th = TRACKS
+        out = []
+        for w in self.widgets() if self.page == SOUND else ():
+            if w.key:
+                out.append((w.key, (f.x + w.rect[0], f.y + w.rect[1], *w.rect[2:]), self.enabled(w)))
+        return out[:2] + [("list", (f.x + tx, f.y + ty, tw, th), True)] + out[2:]
 
     # -- values --------------------------------------------------------------------------------------------------------------------
     def current(self):
@@ -148,6 +184,8 @@ class OptionsPages:
 
     def value(self, w):
         s = self.current()
+        if w.key == "acknowledgement":
+            return self.acknowledgement
         if w.key in BITS:
             return bool(s.autocasting & BITS[w.key])
         if w.key == "autocast_mode":
@@ -158,7 +196,9 @@ class OptionsPages:
 
     def set_value(self, w, v):
         s = self.current()
-        if w.key in BITS:
+        if w.key == "acknowledgement":
+            self.acknowledgement = v
+        elif w.key in BITS:
             s.autocasting = (s.autocasting & ~BITS[w.key]) | (BITS[w.key] if v else 0)
         elif w.key == "autocast_mode":
             s.autocasting = (s.autocasting & ~0x30) | MODE_BITS[v]
@@ -203,7 +243,8 @@ class OptionsPages:
             self.set_value(w, self.slider_value(w, x))
 
     def close(self, result):
-        """Close the window: the game page keeps its draft only on `ok` (the Animation -> Lighting rule applied, the file written); the sound page writes the file."""
+        """Close the window: the game page keeps its draft only on `ok` (the Animation -> Lighting rule applied, the file written); the sound page writes the file,
+        with the Acknowledgments check only on `return`."""
         if self.page == GAME and result == "ok":
             s = self.draft
             if not s.animation:
@@ -213,6 +254,8 @@ class OptionsPages:
             self.settings.__dict__.update(s.__dict__)
             self.services.save_settings(self.settings)
         elif self.page == SOUND:
+            if result == "return":
+                self.settings.acknowledgement = self.acknowledgement
             self.services.save_settings(self.settings)
         self.done, self.result = True, result
 
@@ -220,11 +263,16 @@ class OptionsPages:
     def event(self, ev):
         if isinstance(ev, Move):
             self.hot = self.at(ev.x, ev.y)
+            self.focus_move(ev.x, ev.y)
             if self.dragging is not None:
                 self.set_value(self.dragging, self.slider_value(self.dragging, ev.x))
+            elif self.listing:
+                self.press_list(ev)
         elif isinstance(ev, Press) and ev.button == 1:
             self.hot = w = self.at(ev.x, ev.y)
             self.pressed = w
+            self.focus_move(ev.x, ev.y)
+            self.listing = self.press_list(ev)                #  a double click only selects (`0x444` has no case in `0x43d8a4`)
             if w is not None and w.kind == "slider":
                 self.slider_press(w, ev.x)
             elif w is not None and w.kind == "button":
@@ -234,21 +282,45 @@ class OptionsPages:
         elif isinstance(ev, Release) and ev.button == 1:
             w, self.pressed = self.pressed, None
             drag, self.dragging = self.dragging, None
-            self.side = None
+            self.side, self.listing = None, False
             self.hot = self.at(ev.x, ev.y)
             sfx = drag if drag is not None else (w if w is not None and w.kind == "slider" else None)
             if sfx is not None and sfx.key == "sfx":
                 self.services.sound(SLIDER_TEST)          # `0x474`: the test sample at the new volume
             if w is not None and w.kind not in ("slider", "check", "radio") and self.screen_rect(w).contains(ev.x, ev.y):
                 self.activate(w)
+        elif isinstance(ev, Wheel) and self.page == SOUND:    # DECISION: the exe has no wheel code; as in the other lists
+            self.tracks.scroll(-1 if ev.dy > 0 else 1)
         elif isinstance(ev, Key) and not ev.ctrl:
-            self.key(ev.name)
+            self.key(ev)
 
-    def key(self, name):
-        if name == "escape":                                 # the common dialog's ESC = message 0x446 (INFERRED for these classes)
-            self.close("cancel" if self.page == GAME else "return")
-        elif name == "return":                               # Enter = the default button (OK of the game page, Ok of the sound page)
-            self.close("ok" if self.page == GAME else "return")
+    def press_list(self, ev):
+        f = self.frame()
+        row = self.tracks.row_at(ev.x - f.x, ev.y - f.y) if self.page == SOUND else None
+        if row is not None:
+            self.tracks.sel = row
+        return row is not None
+
+    def key(self, ev):
+        name = ev.name
+        if name == "escape":                                 # the common dialog's ESC = message 0x446
+            self.close("cancel")
+        elif name == "return":                               # Enter = the focused Play / Stop, else the default button (OK of the game page, Ok of the sound page)
+            if self.page == SOUND and self.focus in ("play", "stop") and self.tracks.rows:
+                self.play_stop(self.focus)
+            else:
+                self.close("ok" if self.page == GAME else "return")
+        elif self.page == SOUND:
+            slider = next((w for w in self.widgets() if w.kind == "slider" and w.key == self.focus and self.enabled(w)), None)
+            if slider is not None and name in ("left", "right"):          # `0x4db76a`: one step, clamped
+                self.set_value(slider, max(0, min(slider.maximum, self.value(slider) + self.step(slider) * (1 if name == "right" else -1))))
+            elif self.focus != "list" or not list_key(self.tracks, name):
+                self.focus_key(ev)
+
+    def play_stop(self, key):
+        """`0x477`: MusicEnabled := 1 and the selected track (a track already playing goes on); `0x478`: fade, a second press while it fades cuts it, MusicEnabled := 0."""
+        self.settings.music_enabled = key == "play"
+        self.services.music_track(self.tracks.sel if key == "play" else None)
 
     def activate(self, w):
         if w.kind == "check":
@@ -258,10 +330,7 @@ class OptionsPages:
         elif w.key in ("ok", "cancel", "return"):
             self.close(w.key)
         elif w.key in ("play", "stop"):
-            self.settings.music_enabled = w.key == "play"        # `0x477` / `0x478`
-            self.services.apply_settings(self.settings)
-            if w.key == "play":
-                self.services.music("menu")
+            self.play_stop(w.key)
 
     # -- drawing -------------------------------------------------------------------------------------------------------------------
     def scene(self):
@@ -270,12 +339,14 @@ class OptionsPages:
         for w in self.widgets():
             r = self.screen_rect(w)
             hot = self.hot is not None and self.hot.rect == w.rect and self.hot.kind == w.kind and self.hot.key == w.key
+            if self.page == SOUND:
+                hot = w.key != "" and self.focus == w.key and self.enabled(w)     # gold follows the focus, which follows the pointer
             if w.kind == "label":
                 x = r.x + r.w // 2 if w.flags & 2 else r.x
                 ops.append(Text(w.text, x, r.y + (3 if w.flags & 2 else 0), 1, "normal", w.flags & 2, 1))
             elif w.kind == "button":
                 pressed = self.pressed is not None and self.pressed.rect == w.rect and hot
-                ops.append(Button(r.x, r.y, r.w, r.h, w.text, True, hot, pressed))
+                ops.append(Button(r.x, r.y, r.w, r.h, w.text, self.enabled(w), hot, pressed))
             elif w.kind == "radio":
                 on = RADIO_ON if self.value(w) else RADIO_OFF
                 group_hot = self.hot is not None and self.hot.kind == "radio" and self.hot.key == w.key
@@ -296,4 +367,8 @@ class OptionsPages:
                 tl = self.thumb_left(w)
                 ops += [Sprite(SCRLBARS, THUMB, tl + 5, r.y + 4, SHADOW), Sprite(SCRLBARS, right, r.right - BTN + 4, r.y + 4, SHADOW),
                         Sprite(SCRLBARS, right, r.right - BTN, r.y), Sprite(SCRLBARS, THUMB, tl + 1, r.y)]
+                if not self.enabled(w):
+                    ops.append(Shade(r.x - 1, r.y - 1, r.w + 2, r.h + 2, DISABLED))
+        if self.page == SOUND:
+            ops += list_ops(self.tracks, self.fonts, f.x + TRACKS[0], f.y + TRACKS[1], *TRACKS[2:], self.focus == "list")
         return Scene(ops, cursor=True)

@@ -21,7 +21,8 @@ def default_services(audio, mute=None):
     def save(s):
         settings_mod.save(s)
         apply(s)
-    return Services(sound=(lambda x: audio.ui(x)) if audio is not None else (lambda x: None), apply_settings=apply, save_settings=save)
+    return Services(sound=(lambda x: audio.ui(x)) if audio is not None else (lambda x: None), apply_settings=apply, save_settings=save,
+                    tracks=(lambda: audio.tracks()) if audio is not None else (lambda: ()), music_track=(lambda i: audio.music_track(i)) if audio is not None else (lambda i: None))
 
 
 def run_options(page, screen, backdrop, settings, services, fs, painter=None, cursors=None, audio=None):
@@ -36,7 +37,7 @@ def run_options(page, screen, backdrop, settings, services, fs, painter=None, cu
         for ev in pygame.event.get():
             if ev.type == pygame.QUIT:
                 closed = True
-                pages.close("cancel" if page == "game" else "return")
+                pages.close("cancel")
                 break
             if audio is not None and audio.handle_event(ev):
                 continue                                    # the music track ended: the next one started

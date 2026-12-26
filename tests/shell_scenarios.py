@@ -18,9 +18,11 @@ class Recorder:
     """The services of a headless run: every sound, playlist, log line and saved settings object is kept."""
 
     def __init__(self):
-        self.sounds, self.music, self.lines, self.saved, self.starts, self.applied = [], [], [], [], [], []
+        self.sounds, self.music, self.lines, self.saved, self.starts, self.applied, self.playing = [], [], [], [], [], [], []
+        self.playlist = ["music/b00.wav", "music/b03.wav", "music/b05.wav", "music/b10.wav", "music/b12.wav", "music/unknown.wav"]
         self.services = Services(sound=self.sounds.append, music=self.music.append, log=self.lines.append,
-                                 save_settings=lambda s: self.saved.append(vars(s).copy()), apply_settings=lambda s: self.applied.append(vars(s).copy()), start_game=self.start_game)
+                                 save_settings=lambda s: self.saved.append(vars(s).copy()), apply_settings=lambda s: self.applied.append(vars(s).copy()), start_game=self.start_game,
+                                 tracks=lambda: self.playlist, music_track=self.playing.append)
 
     def start_game(self, params):
         self.starts.append(params)
@@ -120,6 +122,12 @@ def shell_golden(install):
     shotp("options_game_hover")
     pages = OptionsPages(texts, sh.size, Settings(), rec.services, "sound")
     shotp("options_sound")
+    pages.event(Move(*opt_centre(pages, "play")))
+    pages.tracks.sel, pages.tracks.top = 3, 1
+    shotp("options_sound_play_hover")
+    rec.playlist = []
+    pages = OptionsPages(texts, sh.size, Settings(), rec.services, "sound")
+    shotp("options_sound_no_music")
     out.update(saveload_golden(install, backend, art))
     sh.go("hall")
     shot("hall")

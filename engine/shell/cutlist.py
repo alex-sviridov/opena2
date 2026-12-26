@@ -6,8 +6,9 @@ for the rows past the gap (`ROW_IS_CODE`; the original's behaviour is kept)."""
 from engine import cutscene as C
 
 from .events import Key, Move, Press, Release, Wheel
+from .listbox import FONT, Focus, Fonts, SlotList, in_rect, list_key, list_ops
 from .options import UI_SOUND
-from .saveload import FONT, Focus, Fonts, SlotList, Texts, in_rect, list_key, list_ops
+from .saveload import Texts
 from .scene import Button, Frame, Image, Scene, Text
 from .screen import Screen
 
