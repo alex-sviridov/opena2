@@ -129,6 +129,13 @@ def test_druid_and_kaarg_idle_clips_and_highlights():
     assert kk.highlight_pics()[0].path.endswith("hili_magic.bmp")
 
 
+def test_kaarg_fire_frames_are_lite_then_burn_then_cicle():
+    kp, names = K.Keeper(2, random.Random(1)), []                                   # the exe's picture lists (`0x4c12ca`)
+    for kp.fire in range(18):
+        names.append(kp.fire_pic().path.rsplit("/", 1)[1])
+    assert names == ["%s%d.bmp" % (n, i) for n in ("lite", "burn", "cicle") for i in range(1, 7)]
+
+
 def test_kaarg_fire_ignites_on_weapons_and_dies_down_again():
     kp = K.Keeper(2, random.Random(1))
     run(kp, 7)
