@@ -251,6 +251,9 @@ def test_a_release_on_the_command_bar_forgets_the_carried_item_and_on_the_book_p
     ui.book.inventory_open = True
     pos = (200, ui.book.rect.y + 20)
     assert ui.item_release(pos) == (True, ()) and ui.pack.carried is None              # `FUN_004c76bc`: back to its place (a pack source: no message needed)
+    u.equipment = tuple(S.Item(code_of("Sword"), 1) if i == 0 else gear.EMPTY for i in range(12))
+    assert ui.pack.pick_equipped(w, 1, 0)
+    assert ui.item_release(pos) == (True, (MoveItem(1, u.id, 1, 2, 0, gear.APPEND, 1),))          # `0x4c7752`: an equipped item goes to the end of the pack
 
 
 def test_a_release_on_the_minimap_cancels_the_carry_and_on_window_8_it_stays_on_the_cursor():

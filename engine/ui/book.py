@@ -108,7 +108,7 @@ class SpellBookWindow:
         return True
 
     def left_up(self):
-        """`0x4c76bc`: only drops a carried backpack item (not built); the press ends here."""
+        """`0x4c76bc`: puts a carried backpack item back to its place (`GameUi.item_release`); the press ends here."""
         self.left_held = False
 
     def double_click(self, pos, ordering, knows):
