@@ -55,7 +55,6 @@ from both places when answered).
 - K9 drawing (arrows, status effects, flights, Teleport, the lens: built, CONFIRMED), leftovers in [rendering](engine/rendering.md#open-questions): only the by-eye VERIFY IN GAME list of [Arrows and shots](engine/rendering.md#arrows-and-shots-k9) (not compared yet).
 - (answered) Unit flag `+0x1b8 & 0x80` at the mission start: `FUN_0052be01` sends nothing, see [rendering](engine/rendering.md#open-questions).
 - Renderer speed: the densest 1024x768 view is now ~19.5 ms mean (terrain layer cache and per-object item memo; was 26.5), still 11 ms, scrolling ~26 ms; shadow batching was measured and gives nothing (cost is per covered pixel, overlapping pairs). A static-scene cache is left. [architecture](engine/architecture.md#open-questions)
-- Who deletes a structure object in single player (the unregister `FUN_005200bd` is its destructor; the engine never removes one, so the cell-clearing quirk is not modelled). Narrowed: the deleting destructors `0x543630` / `0x543660` (slot 1 of vtables `0x5d12a8` / `0x5d12e8`) are only called virtually, hundreds of shared call sites; needs a run; the creature loop `FUN_0052b459` is units only (corpse list, no delete). [architecture](engine/architecture.md#open-questions)
 
 ## Formats and not started
 
