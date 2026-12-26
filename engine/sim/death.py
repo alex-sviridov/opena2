@@ -98,9 +98,12 @@ def remove_dead(world, u):
     if hero_event is not None:
         log(world, hero_event)
     killer = world.units.get(u.last_attacker)
-    if killer is not None and killer.hp >= 0 and xp.is_hero(killer):     # `0x52b709`: the killer is a hero type (+0xe 0x21..0x3f), `FUN_00542770` clear
-        log(world, Killed(world.tick, u.id, u.server_id, bool(u.human), killer.id, killer.owner))
-    xp.kill_credit(world, u)
+    for _ in range(1 + world.extra_entries.count(u.id)):    # the removal runs once per list entry (`0x52b70d` keeps `+0x40`): a unit listed twice pays twice.
+        # DECISION: both in this step (the exe's second one comes a step later when the last entry's tick killed it)
+        if killer is not None and killer.hp >= 0 and xp.is_hero(killer):     # `0x52b709`: the killer is a hero type (+0xe 0x21..0x3f), `FUN_00542770` clear
+            log(world, Killed(world.tick, u.id, u.server_id, bool(u.human), killer.id, killer.owner))
+        xp.kill_credit(world, u)
+    _prune_entries(world)
 
 
 def drop_loot(world, u):
@@ -155,6 +158,16 @@ def decay_step(world, u):
         world.net_ids.free(u.net_id)            # `FUN_005110b8` 0x51121b: a ground unit (`+0x4a <= 1`) frees its id at death stage 5
 
 
+def _prune_entries(world):
+    """Forget the extra list entries of units that are gone."""
+    if world.extra_entries:
+        world.extra_entries = [i for i in world.extra_entries if i in world.units or i in world.corpses]
+
+
 def decay_corpses(world):
     for u in list(world.corpses.values()):
         decay_step(world, u)
+    for uid in world.extra_entries:             # each removal pass appended the body to the corpse list: it decays twice as fast
+        if uid in world.corpses:
+            decay_step(world, world.corpses[uid])
+    _prune_entries(world)

@@ -261,10 +261,16 @@ dispatch (jump table 0x4f8286, cmd - 0x12):
    0x19 FUN_00570946  0x1b FUN_00570c84  0x1d FUN_00570d26  0x1e FUN_005702be  0x1f FUN_0057033d  0x21 (item lookup, then ...)  0x24 FUN_0056d22b
 ```
 
-**Validation, exactly:** (a) the command must name at least one id and the **first** id must be a living unit owned by the
-claimed player (else nothing happens); later ids that fail the same test are skipped; (b) `x`, `y` are the low bytes of the
+**Validation, exactly:** (a) the command must name at least one id and the **first** id must be a unit of the claimed
+player whose state is not 0x10 (else nothing happens); later ids that fail the same test are skipped; (b) `x`, `y` are the low bytes of the
 u16 fields; (c) **no** passability, range, fog or occupancy test at command time: the only coordinate treatment is the clamp
-in `FUN_0056d032` (§3.3); (d) a unit with HP <= 0 but state != 0x10 is accepted (its death tick resets the order, INFERRED);
+in `FUN_0056d032` (§3.3); (d) a unit with HP <= 0 but state != 0x10 is accepted, also as the first id
+(CONFIRMED: `FUN_004f3a52` tests only `+0x54 == 0x10`, `0x4f3b8b`; the join `0x4f51a2`-`0x4f5292` has no HP test). Its own tick of the same step
+sets order and state := 0 (`0x50f1bc`-`0x50f1d8`), so it never acts and nothing is drawn or drawn from the RNG for it; what stays is the
+**membership of the new group**: the centroid (hence every offset), the spread test of formation mode 2 and the group speed count the dying unit. A
+ground unit at HP -9..0 can stay so for long and keeps its selection (combat.md 12.2), so this is easy to reach. The item move (message `0x22`,
+`0x4f5a47`) and the auto-spell toggle (`0x4f696d`) use the same look-up. Engine: `orders._lookup`; the view keeps the "dying" action
+(`movement._set_action`), the order voice picks a living unit;
 (e) the player id is trusted as sent (no connection check in single player).
 
 `FUN_0052b06f`: walks the owner's group list, **deletes every empty group** (`0x545710(g, 1)` scalar-deleting destructor)

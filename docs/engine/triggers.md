@@ -150,7 +150,7 @@ when a unit of server id `< 0x15` reaches death stage 2 (`0x41050f`, [combat §1
 | 12 | Add item to unit's inventory | `57800b` | create item `+0x6c` (`FUN_004fbf01`), add to `u`, send |
 | 13 | Remove item from unit's inventory | `578066` | delete item `+0x6c` of `u`, send |
 | 14, 15 | - | `5781c4`, `5781f1` | `FUN_00502d67(u, owner, 0xffb)` (client object refresh; unused) |
-| 16 / 17 | Phase out / in unit | `57821e` / `578236` | out (`FUN_005102a3`, only if `+0x4c & 8` is clear): leave the cell, `+0x4c |= 8`, leave the creature list (no ticks), clients told; the unit stays in its group and the owner's list. In (`FUN_005103ae`, **no test of the flag**): place it with `FUN_00510089(own cell, r = 0)`, else `r = 3` ("Unit can't return to map - no free place"), append to the creature list (end of the update order), clear the flag |
+| 16 / 17 | Phase out / in unit | `57821e` / `578236` | out (`FUN_005102a3`, only if `+0x4c & 8` is clear): leave the cell, `+0x4c |= 8`, leave the creature list (no ticks), clients told; the unit stays in its group and the owner's list. In (`FUN_005103ae`, **no test of the flag**): place it with `FUN_00510089(own cell, r = 0)`, else `r = 3` ("Unit can't return to map - no free place"), append to the creature list (end of the update order, no duplicate test: [§8](#8-engine-enginesimtriggerspy) "phased in twice"), clear the flag |
 | 18 | Polymorph unit | `57824e` | phase out `u`, then put `u2` with `FUN_00510318(u's cell, r = 3)` (`FUN_00510089`, creature list, flag cleared) |
 | 19 | Change unit's owner | `578291` | `FUN_004f0568(u, p)`: leave group and owner list, owner := p, new group (0x50, `FUN_0052ae43`) with the unit, `FUN_00570f2b` (cancel + stand ground), vision bits `+0x18` of both players cleared, `+0x204 = 1` |
 | 20 | Drop all | `578330` | `FUN_005109f5` drops `u`'s inventory, a new empty one (0x24 bytes) |
@@ -258,8 +258,24 @@ message `0x41d` and the buttons are decoded in [§11](#11-the-end-of-the-mission
   selections into `Script.phased` and stays a `TriggerGroup` member; phase-in draws the `FUN_00510089` tries
   from `world.rng` (radius 0 draws nothing), puts the unit at the cell centre with no step in progress, appends
   it to `world.units` (the update order) and back into its group in creation order; "free" = not blocked for its
-  mover and no stamp on the cell ([§10](#10-the-placement-search-fun_00510089-and-the-free-cell-test), CONFIRMED). Phase-in of a unit on
-  the map (the exe inserts it into the creature list twice) is logged and skipped (DECISION).
+  mover and no stamp on the cell ([§10](#10-the-placement-search-fun_00510089-and-the-free-cell-test), CONFIRMED).
+* **Phased in twice** (a unit that is already on the map; `triggers._enter_again`, `World.extra_entries`). `FUN_005103ae` / `FUN_00510318` test neither the
+  flag nor the list (CONFIRMED):
+  - The search runs as always. The unit's own stamp makes its cell "not free" (no exemption in `FUN_005563ca`), so it **jumps** to a cell of the
+    radius 3 search (two draws per try; the radius 0 round fails without a draw). The old cell is not released: its occupant slot stays, its stamp too
+    unless the new cell's ring covers it (`FUN_0055be86` inside `FUN_0055020a`), and a leaked stamp blocks that cell.
+  - The second list entry gets a whole pass of its own in the creature loop `FUN_0052b459` and in the vitals job `FUN_0052bbb7`: the unit moves, swings,
+    casts, runs its effects and its dying countdown **at double speed** and regenerates (below 0 HP: drains) twice.
+  - The removal at state 0x10 runs once per entry (`FUN_0053afb0` takes one entry out, `0x53b350`): **the kill is credited twice** (XP with the
+    repeat-kill discount, the kill counters), the body is in the corpse list twice and decays twice as fast. The loot falls once (inside the tick that
+    sets state 0x10). When the last entry's tick kills, the exe pays the second time one step later; the engine pays both at once (DECISION).
+  - Group, owner list and selection are untouched: checks 1 and 8 and the victory tests count the unit once.
+  - A load ends it: the creature list is rebuilt from the players' units, each once (`0x4ec0d9`, `0x4ecb43`-`0x4ecbd4`); the engine does not save it.
+  - DECISIONS (no shipped map gets there, or the exe only keeps a stale pointer): a step in progress is dropped; the leaked slots are freed when the unit
+    leaves the world (`CellSlots.purge`); a phase-out takes both entries (the exe takes the first and goes on ticking a unit that is off the map); the
+    phase-in of a dead unit is logged and skipped; extra entries tick after all others, also after units made later.
+  - Shipped maps that reach it (scan of all campaign maps): **43** (the hero's and the knight's talk triggers both phase in unit 74, when both are
+    near in the same trigger pass) and **90** (T18 and later T12 both phase in group 7: the ambush squad acts at double speed and pays double XP).
 * **Owner change**: `triggers.change_owner` = `FUN_004f0568` with a new `OrderGroup` under stand ground (the exe
   allocates the group without deleting the owner's empty ones); the unit leaves every selection (INFERRED).
 * **Mission**: `Player.death_code` is the `+0x40` byte; §6 sets it, `Player.defeat_dialog` (message `0xb4`) and

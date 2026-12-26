@@ -56,5 +56,8 @@ def vitals_system(world, commands):
     block = world.tick >> 4
     for u in list(world.units.values()):
         regen(world, u, block)
+    for uid in world.extra_entries:         # the job walks the creature list too: a unit listed twice regenerates (and drains) twice (triggers.md section 8)
+        if uid in world.units:
+            regen(world, world.units[uid], block)
     decay_corpses(world)
     spells.minion_job(world)                # the rest of FUN_0052bbb7: the summon cap (docs/data/spells.md 9b)

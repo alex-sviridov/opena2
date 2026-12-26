@@ -362,7 +362,7 @@ def move_item(world, u, src_kind, dst_kind, src_index, dst_index, count=1):
     Destination: kind 1 sets the pack index to `src_index` and `put`s the item (a replaced or refused item goes back to the pack at that index);
     kind 2 files it at `dst_index`; kind 3 drops it: a pile on the cell `(dst_index & 255, dst_index >> 8)` when it is within 2 cells of the hero in
     both axes, else on the hero's cell (a cell that cannot hold a pile loses the items).  The load is recomputed afterwards (`FUN_0050f065`)."""
-    if not u.human or u.hp <= 0 or world.item_table is None:
+    if not u.human or world.item_table is None:          # no HP test (`0x4f5a47`): a dying hero's things can still be moved
         return False
     ensure_loadout(world, u)
     if src_kind == KIND_GROUND:

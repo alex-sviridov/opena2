@@ -5,7 +5,7 @@ comments; routine addresses there).  Layer 4: reads and writes `engine.world` on
 `Simulation.systems`: at the start of a step the group pass (when `world.tick & 15 == 6`), then the command drain.
 """
 
-from engine.world import OrderGroup
+from engine.world import DEAD, OrderGroup
 
 from .commands import (AttackUnit, CastScroll, CastSpell, Cheat, Defend, DropGold, Guard, MoveItem, MoveUnits, PickAll, PickUp, Retreat, SetAutoCast, SetAutoSpell, SetFormation, SetRetreatMode, StandStill, Stop,
                        Swarm, UseStructure)
@@ -29,10 +29,11 @@ def _s16(v):
 
 
 def _lookup(world, player_id, uid):
-    """`FUN_004f3a19`: the unit in the claimed player's own set, living.  (A unit with HP <= 0 is refused here;
-    the exe accepts it and resets the order on its death tick, which is not implemented yet: DECISION.)"""
+    """`FUN_004f3a19` -> `FUN_004f3a52`: the unit in the claimed player's own set whose state is not 0x10 (`0x4f3b8b`, CONFIRMED: no HP test).  A dying
+    unit is taken like any other: it joins the command's group (centroid, spread and speed count it) and its order is cleared by its own tick of the
+    same step (`death.dying_tick`, `0x50f1bc`), so it never acts (click-to-move-research.md 3.1)."""
     u = world.units.get(uid)
-    return u if u is not None and u.owner == player_id and u.hp > 0 else None
+    return u if u is not None and u.owner == player_id and u.state != DEAD else None
 
 
 def _new_group(world, owner):
@@ -56,7 +57,7 @@ def _join(world, g, u):
 
 def intake(world, player_id, unit_ids):
     """`FUN_004f515d` up to the dispatch (R 3.1): the command needs a known player and >= 1 id whose FIRST id is a
-    living unit of that player; later invalid ids are skipped silently.  A new group per command.  Returns the
+    unit of that player (living or dying, `_lookup`); later invalid ids are skipped silently.  A new group per command.  Returns the
     group or None."""
     if player_id not in world.players:
         return None

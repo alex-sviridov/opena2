@@ -207,6 +207,16 @@ def test_every_campaign_map_resumes_exactly():
 
 
 @needs_data
+def test_a_load_lists_a_unit_phased_in_twice_once():
+    """`World.extra_entries` is not saved: the exe rebuilds the creature list from the players' units (`0x4ecb43`)."""
+    from engine.missionsave import SCRIPT_STATE, STATE
+    assert "extra_entries" not in STATE + SCRIPT_STATE
+    w, a, _ = fight()
+    w.extra_entries = [next(iter(w.units))]
+    lm, _ = reload(w, a)
+    assert lm.exact and lm.world.extra_entries == [] and list(lm.world.units) == list(w.units)
+
+
 def test_the_selection_the_view_and_the_fog_bits_come_back():
     w, a, sch = fight()
     sim = make_sim(w)

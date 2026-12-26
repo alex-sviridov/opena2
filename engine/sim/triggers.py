@@ -510,12 +510,15 @@ def change_owner(world, u, pid):
 
 
 def phase_out(world, script, u):
-    """FUN_005102a3 (T§4 16): off the map and out of the update list, still a member of its squad."""
+    """FUN_005102a3 (T§4 16): off the map and out of the update list, still a member of its squad.  A unit listed twice loses both entries
+    (DECISION: the exe removes the first one only, `0x53afb0`, and goes on ticking a unit that is off the map; no shipped map does it)."""
     if u.id in script.phased or u.id not in world.units:
         return
     world._index_del(world._ucells, u)
     del world.units[u.id]
     world.release(u)                                    # FUN_005102a3 -> FUN_00553891: the stamps and the occupant slots
+    world.slots.purge(u)
+    world.extra_entries = [i for i in world.extra_entries if i != u.id]
     g = world.groups.get(u.order_group)
     if g is not None and u.id in g.members:
         g.members.remove(u.id)
@@ -553,11 +556,27 @@ def _enter(world, script, u, cell):
             g.members.sort(key=lambda i: world.units[i].seq if i in world.units else 0)
 
 
+def _enter_again(world, u, cell):
+    """The phase-in of a unit on the map (triggers.md section 8, CONFIRMED `0x5103ae`): it jumps to `cell`, its own stamp having made its cell "not
+    free", and is appended to the creature list although it is in it: from now on it ticks, regenerates and pays its kill twice.  Nothing releases the
+    old cell (`FUN_0055020a` frees only the stamps in the ring of the new one), so a leaked stamp there blocks it.  Groups, owner and selections are untouched.
+    A step in progress is dropped (DECISION: the exe does not reset the mover here)."""
+    world._index_del(world._ucells, u)
+    m = u.mover
+    m.step_target = m.step_from = None
+    m.steps = m.step_ticks = 0
+    u.x, u.y, u.sub_x, u.sub_y = cell[0], cell[1], 128, 128
+    world._index_add(world._ucells, u)
+    world.slots.place(u)
+    world.extra_entries.append(u.id)
+
+
 def phase_in(world, script, u, cell=None, radius=None):
-    """FUN_005103ae (own cell, r = 0 then 3) or, with `cell`, FUN_00510318(cell, r = 3).  A unit on the map is left alone (the exe
-    inserts it into the creature list a second time: not modelled, DECISION)."""
-    if u.id not in script.phased:
-        script.errors.append("phase in of unit %d which is on the map (not modelled)" % u.uid)
+    """FUN_005103ae (own cell, r = 0 then 3) or, with `cell`, FUN_00510318(cell, r = 3).  Neither tests the flag: a unit already on the map goes
+    through the same search and enters the update list once more (`_enter_again`; maps 43 and 90 do it).  A dead unit is left alone (DECISION: the exe
+    would list the body as a creature again)."""
+    if u.id not in script.phased and u.id not in world.units:
+        script.errors.append("phase in of unit %d which is dead" % u.uid)
         return False
     if cell is None:
         spot = find_place(world, u, u.x, u.y, 0) or find_place(world, u, u.x, u.y, 3)
@@ -566,7 +585,10 @@ def phase_in(world, script, u, cell=None, radius=None):
     if spot is None:
         script.errors.append("Unit can't return to map - no free place" if cell is None else "Unit can't enter map - no free place")
         return False
-    _enter(world, script, u, spot)
+    if u.id in script.phased:
+        _enter(world, script, u, spot)
+    else:
+        _enter_again(world, u, spot)
     return True
 
 

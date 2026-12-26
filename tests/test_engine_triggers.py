@@ -330,8 +330,77 @@ def test_phase_out_keeps_the_squad_count_and_phase_in_appends_to_the_update_orde
     T.run_instant(w, w.script, 1)
     assert list(w.units)[-1] == a.id and (a.x, a.y) == (30, 24)
     assert w.ai_groups[(2, 1)].members == [a.id, b.id]
-    T.run_instant(w, w.script, 1)                       # already on the map: not modelled, logged
-    assert "phase in of unit 2" in w.script.errors[-1]
+    assert not w.extra_entries
+
+
+# --- a unit phased in while it is on the map (triggers.md section 8, "Phased in twice") -----------------------------------------
+
+IN_TWICE = script([rec(17, 1, (S.K_UNIT, 2))], [rec(1, 1, (S.K_GROUP, 1))], [])
+
+
+def doubled():
+    w, sim, h, a, b = setup(IN_TWICE)
+    state = w.rng.state
+    T.run_instant(w, w.script, 0)
+    assert w.extra_entries == [a.id] and not w.script.errors and w.rng.state != state
+    return w, sim, h, a, b
+
+
+def test_a_second_phase_in_moves_the_unit_off_its_own_stamp_and_leaks_the_old_cell():
+    w, sim, h, a, b = doubled()
+    assert (a.x, a.y) != (30, 24) and max(abs(a.x - 30), abs(a.y - 24)) <= 2 and (a.sub_x, a.sub_y) == (128, 128)
+    assert w.slots.occupant(24 << 8 | 30) == a.id                       # never released
+    assert list(w.units).count(a.id) == 1 and w.ai_groups[(2, 1)].members == [a.id, b.id]
+    T.eval_check(w, w.script, w.script.checks[0])
+    assert w.script.values[0] == 2                                      # the squad counts it once
+    assert w.dump()["extra_entries"] == [a.id] and w.check_consistency() == []
+
+
+def test_a_unit_listed_twice_walks_and_regenerates_twice_as_fast():
+    from engine.sim import movement as mv, vitals
+
+    def walk(times):
+        w, sim, h, a, b = setup(IN_TWICE)
+        w.extra_entries = [a.id] * times
+        w.ai_on = False
+        mv.set_move(w, a, 30, 12)
+        for _ in range(12):
+            mv.movement_system(w, [])
+            w.tick += 1
+        return (24 * 256 + 128) - (a.y * 256 + a.sub_y)
+    one, two = walk(0), walk(1)
+    assert one > 0 and abs(two - 2 * one) <= one // 2
+
+    w, sim, h, a, b = doubled()
+    a.hp = b.hp = -3
+    w.tick = vitals.JOB_PHASE                                           # block 0: the drain of every 4th block
+    vitals.vitals_system(w, [])
+    assert (a.hp, b.hp) == (-5, -4)
+
+
+def test_a_unit_listed_twice_dies_once_and_frees_its_leaked_cells():
+    w, sim, h, a, b = doubled()
+    a.hp = -30
+    for _ in range(80):
+        sim.step()
+        if a.state == DEAD:
+            break
+    assert a.state == DEAD and a.id in w.corpses and a.id not in w.units
+    assert a.id not in w.slots.holders() and w.check_consistency() == []
+    hp = a.hp
+    for _ in range(64):
+        sim.step()
+    assert hp - a.hp == 4                                               # the body decays twice per job (1 per 32 ticks each)
+    T.run_instant(w, w.script, 0)
+    assert "which is dead" in w.script.errors[-1]
+
+
+def test_a_phase_out_takes_both_entries():
+    w, sim, h, a, b = doubled()
+    T.phase_out(w, w.script, a)
+    assert not w.extra_entries and a.id not in w.units and a.id not in w.slots.holders()
+    T.run_instant(w, w.script, 0)
+    assert a.id in w.units and not w.extra_entries
 
 
 def test_phase_in_searches_radius_3_when_the_own_cell_is_taken():

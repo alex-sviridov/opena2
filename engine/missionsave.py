@@ -247,6 +247,7 @@ def restore(world, blob, m, assets):
     dec = Decoder(lambda kind, index: by_index[(kind, index)])
     for name in STATE:
         setattr(world, name, dec.dec(d[name]))
+    world.extra_entries = []                            # not saved: the exe rebuilds the creature list from the players' units, each once (`0x4ecb43`-`0x4ecbd4`)
     world.net_ids.used = set(d["net_ids"])
     sl = dec.dec(d["slots"])
     world.slots.stamp, world.slots.occ = tuple(sl["stamp"]), tuple(sl["occ"])

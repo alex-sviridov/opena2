@@ -103,13 +103,15 @@ def test_ground_melee_cannot_attack_a_flyer_but_a_shooter_can():
     assert bow.order == 3 and bow.target == bat.id and bow.range == 4
 
 
-def test_foreign_ids_and_dead_first_unit_are_rejected_like_every_command():
+def test_foreign_ids_are_rejected_and_a_dying_first_unit_is_accepted_like_every_command():
     w = world()
     a, foe = fighter(w, 1, 10, 10), fighter(w, 2, 14, 10, owner=2)
     dead = fighter(w, 3, 10, 12, hp=0)
     sim = Simulation(w)
-    sim.step([AttackUnit(1, ids(foe), a.id), AttackUnit(1, ids(dead), foe.id), AttackUnit(7, ids(a), foe.id)])
-    assert a.order == dead.order == foe.order == 0 and not w.groups
+    sim.step([AttackUnit(1, ids(foe), a.id), AttackUnit(7, ids(a), foe.id)])
+    assert a.order == foe.order == 0 and not w.groups
+    sim.step([AttackUnit(1, ids(dead), foe.id)])                          # FUN_004f3a19 refuses state 0x10 only; the dying tick clears the order
+    assert dead.order == 0 and [g.members for g in w.groups.values()] == [[dead.id]]
 
 
 # --- approach and the swing timeline (C§3, C§4) -------------------------------------------------------

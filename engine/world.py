@@ -722,6 +722,7 @@ class World:
         self.objects = {}           # id -> MapObject
         self.units = {}             # id -> Unit, in map record order
         self.items = {}             # id -> Item (ground piles), in section 8 order
+        self.extra_entries = []     # ids listed once more in the creature list (or, dead, the corpse list): a unit phased in while on the map (triggers.md section 8); dumped while non-empty, dropped by a load as in the exe
         self.corpses = {}           # id -> Unit in state 0x10 (ground units after the dying countdown), in removal order
         self._next_pile = PILE_ID_BASE
         self.net_ids = NetIds()     # the server's free-id bitmap (`DAT_006c9628`): piles, new heroes, summoned units; not dumped
@@ -1133,6 +1134,7 @@ class World:
         u = self.units.pop(uid)
         self._index_del(self._ucells, u)
         self.release(u)
+        self.slots.purge(u)
         g = self.groups.get(u.order_group)
         if g is not None and uid in g.members:
             g.members.remove(uid)
@@ -1443,6 +1445,7 @@ class World:
                                for g in self.groups.values()]} if self.groups else {}),
                 **({"corpses": [[u.id, u.x, u.y, u.sub_x, u.sub_y, u.facing, u.hp, u.type_id, u.owner, u.death_tick]
                                 for _, u in sorted(self.corpses.items())]} if self.corpses else {}),
+                **({"extra_entries": list(self.extra_entries)} if self.extra_entries else {}),
                 **({"carriers": [[c.uid, c.kind, c.caster, c.target, c.spell, c.level, c.ticks_left, c.born, int(c.hostile), list(c.start), c.flight, list(c.aim)]
                                   + c.area_dump() for c in self.carriers]} if self.carriers else {}),
                 **({"cell_fx": [[x, y, list(v)] for (x, y), v in sorted(self.cell_fx.items())]} if self.cell_fx else {}),

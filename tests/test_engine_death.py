@@ -334,6 +334,21 @@ def test_kill_credit_goes_to_the_last_hitter_only_and_applies_the_repeat_discoun
     assert other.xp == prog.start_pools(other.skills)[0]                 # nobody else was paid
 
 
+def test_a_unit_listed_twice_pays_its_kill_twice_and_drops_its_loot_once():
+    """`World.extra_entries` (triggers.md section 8): the removal runs once per creature-list entry."""
+    w = world()
+    h = hero(w, 1, 10, 10)
+    v = unit(w, 10, 11, 11, hp=-20, stats=mon(xp=100, dying_time=0, gold_chance=100, gold_base=5))
+    v.server_id, v.last_attacker = 77, h.id
+    w.extra_entries = [v.id]
+    before = h.xp[0]
+    sim = Simulation(w)
+    run(sim, 1)                                                         # both the first dying tick and the removal: two ticks in one step
+    base = int(50 * 1.25)
+    assert v.id in w.corpses and h.xp[0] - before == base + base * 10 // 11 and h.kill_list == [[77, 2]]
+    assert sum(isinstance(e, Loot) for e in w.fight_log) == 1 and sum(isinstance(e, Removed) for e in w.fight_log) == 1
+
+
 def test_kill_credit_is_skipped_for_summoned_victims_dead_killers_and_plain_units():
     w = world()
     h = hero(w, 1, 10, 10)

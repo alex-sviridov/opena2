@@ -226,7 +226,8 @@ def _turn_toward(world, u, target):
 
 
 def _set_action(world, u, action):
-    if u.action != action:
+    """The view's action.  A dying unit keeps "dying": the death animation follows the HP, not the orders it is still given (`orders._lookup`)."""
+    if u.action != action and not (u.death_seen and u.hp <= 0):
         u.action, u.action_start_tick = action, world.tick
 
 
@@ -840,6 +841,9 @@ def movement_system(world, commands):
             apply_follow_path(world, cmd)
     for u in list(world.units.values()):
         _tick_unit(world, u)
+    for uid in tuple(world.extra_entries):              # the second list entry of a unit phased in while on the map (triggers.md section 8): one more whole tick
+        if uid in world.units:
+            _tick_unit(world, world.units[uid])
     effects.arrow_system(world)         # the client's projectile list is stepped after the units of the same step (view `0x40bf30`), so after the creature pass
 
 

@@ -58,11 +58,34 @@ def test_intake_needs_ids_and_a_valid_first_unit_of_the_player():
     assert g.members == [a.id, b.id] and a.order == b.order == 1 and foe.order == 0
 
 
-def test_a_dead_unit_is_not_ordered():
+def test_a_dying_unit_joins_the_group_and_shifts_the_formation_but_never_acts():
     w = world()
-    a, d = unit(w, 1, 10, 10), unit(w, 2, 12, 10, hp=0)
-    Simulation(w).step([MoveUnits(1, (a.id, d.id), (20, 20))])
-    assert list(w.groups.values())[0].members == [a.id] and d.order == 0
+    a, d = unit(w, 1, 10, 10), unit(w, 2, 14, 10, hp=0, speed=6)
+    sim = Simulation(w)
+    sim.step()
+    assert d.action == "dying"
+    rng = w.rng.state
+    sim.step([MoveUnits(1, (d.id, a.id), (20, 20))])                    # also as the first id (FUN_004f3a52: only state 0x10 is refused)
+    (g,) = w.groups.values()
+    assert g.members == [d.id, a.id] and g.speed == 6                   # the group walks at the dying unit's speed
+    assert a.mover.goal == (18, 20)                                     # offset from the centroid (12, 10) of both
+    assert d.order == d.state == 0 and w.rng.state == rng
+    for cmd in (Stop(1, ids(d, a)), MoveUnits(1, ids(d, a), (20, 20))):
+        for _ in range(20):
+            sim.step([cmd])
+            cmd = Stop(1, ())
+        assert (d.x, d.y, d.sub_x, d.sub_y, d.order, d.action) == (14, 10, 128, 128, 0, "dying")
+
+
+def test_a_removed_unit_is_not_ordered():
+    w = world()
+    a, d = unit(w, 1, 10, 10), unit(w, 2, 12, 10)
+    w.bury(d.id)
+    sim = Simulation(w)
+    sim.step([MoveUnits(1, (d.id, a.id), (20, 20))])
+    assert not w.groups
+    sim.step([MoveUnits(1, (a.id, d.id), (20, 20))])
+    assert list(w.groups.values())[0].members == [a.id]
 
 
 def test_at_most_253_ids_are_taken():

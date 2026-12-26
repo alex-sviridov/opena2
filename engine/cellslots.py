@@ -131,6 +131,13 @@ class CellSlots:
 
     # --- bookkeeping -----------------------------------------------------------------------------------
 
+    def purge(self, u):
+        """Drop every slot `u` still holds.  The normal release leaves none; a unit phased in while on the map leaves the slots of its old cell behind
+        (triggers.md section 8), which the exe never clears: DECISION, freed when the unit leaves the world (the exe keeps a pointer to a dead unit)."""
+        for d in (*self.stamp, *self.occ):
+            for idx in [k for k, h in d.items() if h == u.id]:
+                del d[idx]
+
     def holders(self):
         """Every unit id that holds a slot (for the consistency check)."""
         return {h for t in (*self.stamp, *self.occ) for h in t.values()}
