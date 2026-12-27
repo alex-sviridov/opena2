@@ -26,8 +26,14 @@ PORTRAIT_AT = (11, 240)
 CENTRE_AT = (160, 0)
 # the centre panel's edge strips (CONFIRMED `0x4983b9`, the common tail of `0x497adf`; each a keyed blit of the whole 16 px wide bitmap): LUOver (160, 0) 16x238, LDOver (160, 238) 16x242,
 # RUOver (464, 0) 16x238, then HumanBackL (picture mode) / TextBackL (text mode) at (464, 238) 16x242 = the info panel's left strip
-EDGE_STRIPS = (("graphics/interface/inn/luover.bmp", 160, 0), ("graphics/interface/inn/ldover.bmp", 160, 238), ("graphics/interface/inn/ruover.bmp", 464, 0),
-               ("graphics/interface/HumanBackL.bmp", 464, 238))
+EDGE_STRIPS = (("graphics/interface/inn/luover.bmp", 160, 0), ("graphics/interface/inn/ldover.bmp", 160, 238), ("graphics/interface/inn/ruover.bmp", 464, 0))
+INFO_STRIP_AT = (464, 238)                                                  # the shop blits the same strip there (`0x4b758a`, town-shop 2.1)
+
+
+def info_strip(text):
+    """The info panel's left strip as (path, x, y), keyed: TextBackL in the text mode, else HumanBackL."""
+    return ("graphics/interface/TextBackL.bmp" if text else "graphics/interface/HumanBackL.bmp",) + INFO_STRIP_AT
+
 
 # the caption lines of main.txt
 MAIN_HIRE, MAIN_FIRE, MAIN_TALK, MAIN_EXIT, MAIN_HIRED = 0x102, 0x103, 0xF2, 0xE8, 0x101

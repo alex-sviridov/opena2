@@ -433,6 +433,8 @@ class Shop(DollTips, Screen):
         for panel, key in ((P.TABLE_PANEL, "table"), (P.PACK_PANEL, "pack")):
             for k, (x, y, w, h) in enumerate(P.STRIP_ARROWS[key]):
                 ops.append(Image(INV_ARROWS[k], ox + panel[0] + x, oy + panel[1] + y, True))
+        path, x, y = I.info_strip(self.info_text)            # over the frames, cells and arrows: the end of every cell-grid draw (`0x4b229c` -> `0x4b758a`), the stock's and the table's after the pack's arrows
+        ops.append(Image(path, ox + x, oy + y, True))
         # the shopkeeper panel (+0x74)
         sx, sy, _, _ = P.SHOPKEEPER_PANEL
         ops.append(Image(MAIN_PIC[self.core.town], ox + sx + P.PICTURE_AT[0], oy + sy + P.PICTURE_AT[1]))

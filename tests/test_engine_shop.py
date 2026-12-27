@@ -426,6 +426,23 @@ def test_the_mode_button_toggles_the_shared_flag_and_the_text_mode_has_no_doll()
     assert not cur.info_text
 
 
+def test_the_info_panels_left_strip_lies_over_the_grids_and_follows_the_mode():
+    """`0x4b758a`: HumanBackL / TextBackL keyed at `O` + (464, 238), after the frames, cells and strip arrows (it was a black gap)."""
+    from engine.shell import Image
+    sh, g, _ = shop_shell()
+    cur = sh.current
+    for size in ((640, 480), (800, 600), (1024, 768)):
+        sh.size = size
+        ox, oy = cur.origin
+        for text, name in ((False, "HumanBackL"), (True, "TextBackL")):
+            if sh.panel.text != text:
+                sh.panel.toggle()
+            ops = cur.scene().ops
+            strip = Image("graphics/interface/%s.bmp" % name, ox + 464, oy + 238, True)
+            assert ops.count(strip) == 1
+            assert ops.index(strip) > max(i for i, o in enumerate(ops) if isinstance(o, Image) and "InvArrow" in o.path)
+
+
 @needs_install
 def test_the_text_mode_shows_the_heros_rows_with_their_texts():
     pytest.importorskip("pygame")

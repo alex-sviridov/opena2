@@ -424,7 +424,7 @@ class Inn(DollTips, Screen):
             ops.append(Sprite(person.sprite, self.frames[i] if self.frames[i] < self.sprite_frames[i] else 0, ox + fx, oy + fy))
             if person.kind == "merc" and st.taken(i):
                 ops.append(Text(self.main.line(I.MAIN_HIRED), ox + fx + fw // 2, oy + fy + fh // 2, 2, "red", 0xA, 1))
-        for path, x, y in I.EDGE_STRIPS:
+        for path, x, y in I.EDGE_STRIPS + (I.info_strip(self.info_text),):
             ops.append(Image(path, ox + x, oy + y, True))
         # the unit info panel (window 7) at (480, 238)
         ix, iy, _, _ = I.INFO_PANEL
