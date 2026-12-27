@@ -51,10 +51,10 @@ class Result:
 
     @property
     def replay_command(self):
-        """One command that replays the kept session up to shortly before the first finding, to look at the state (`replay --until`)."""
-        if not self.session or not self.findings:
+        """One command that replays the kept session up to shortly before the first finding (a stuck run: its end), to look at the state (`replay --until`)."""
+        if not self.session:
             return ""
-        return "python -m engine replay %s --until %d" % (self.session, max(0, self.findings[0][2] - UNTIL_BEFORE))
+        return "python -m engine replay %s --until %d" % (self.session, max(0, (self.findings[0][2] if self.findings else self.tick) - UNTIL_BEFORE))
 
 
 def make_sim(world, immortal=False):
@@ -361,7 +361,7 @@ def results_dict(meta, results, known=None):
         if is_failure(r) and sig:
             groups[sig].append("%s:%d" % (r.map, r.seed))
     return {"meta": meta, "runs": runs,
-            "failures": [{"signature": sig, "count": len(v), "known": is_known(sig, v[0].split(":")[0], known), "runs": v} for sig, v in sorted(groups.items(), key=lambda kv: -len(kv[1]))]}
+            "failures": [{"signature": sig, "count": len(v), "known": all(is_known(sig, k.split(":")[0], known) for k in v), "runs": v} for sig, v in sorted(groups.items(), key=lambda kv: -len(kv[1]))]}
 
 
 def write_results(path, meta, results):
@@ -390,16 +390,19 @@ def rerun_plan(directory):
 
 
 def rerun_report(old_sigs, results):
-    """Per signature: fixed (no failure of it any more), still there, or new (not in the batch before).  Lines of text."""
+    """Per signature: the runs that do not show it any more (fixed), those that still do, and those that show one they did not have before (new).  Lines of text."""
     now = defaultdict(list)
     for r in results:
         if is_failure(r):
-            for n in {n for n, _, _ in r.findings} or {r.outcome}:
+            for n in {n for n, _, _ in r.findings} or {r.signature}:
                 now[n].append("%s:%d" % (r.map, r.seed))
     lines = []
     for sig, runs in old_sigs.items():
-        lines.append("%-8s %s  (%s)" % ("still" if sig in now else "fixed", sig, ", ".join(runs[:6])))
+        for word, some in (("fixed", [k for k in runs if k not in now[sig]]), ("still", [k for k in runs if k in now[sig]])):
+            if some:
+                lines.append("%-8s %s  (%s)" % (word, sig, ", ".join(some)))
     for sig, runs in now.items():
-        if sig not in old_sigs:
-            lines.append("%-8s %s  (%s)" % ("new", sig, ", ".join(runs[:6])))
+        some = [k for k in runs if k not in old_sigs.get(sig, ())]
+        if some:
+            lines.append("%-8s %s  (%s)" % ("new", sig, ", ".join(some)))
     return lines

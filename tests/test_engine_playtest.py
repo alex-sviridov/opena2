@@ -235,6 +235,17 @@ def test_results_json_groups_failures_and_the_known_list_lowers_the_exit_code(tm
         == ["fixed    A  (32:1)", "still    B  (50:1)", "new      C  (50:2)"]
 
 
+def test_a_stuck_bot_is_compared_run_by_run_and_can_be_looked_at():
+    stuck = [runner.Result(m, 1, "stuck", 5000, 1, session="s/" + m, player="bot", immortal=True, note="no goal for 3 game minutes") for m in ("41", "71")]
+    sig = stuck[0].signature
+    assert runner.rerun_report({sig: ["41:1", "71:1"]}, stuck) == ["still    %s  (41:1, 71:1)" % sig]
+    won = runner.Result("71", 1, "won", 900, 1, player="bot", immortal=True)
+    assert runner.rerun_report({sig: ["41:1", "71:1"]}, [stuck[0], won]) == ["fixed    %s  (71:1)" % sig, "still    %s  (41:1)" % sig]
+    assert stuck[0].replay_command == "python -m engine replay s/41 --until 4968"
+    assert not runner.results_dict({}, stuck, [(sig, {"41"})])["failures"][0]["known"]                 # map 71 is not on the list
+    assert runner.results_dict({}, stuck, [(sig, {"41", "71"})])["failures"][0]["known"]
+
+
 @needs_data
 def test_the_loop_runs_unattended_fails_with_exit_1_and_rerun_says_fixed(tmp_path, monkeypatch, capsys):
     """A crash in a step: exit code 1, results.json with the signature and the one-line look command; `--rerun` after the fix says fixed and exits 0."""
