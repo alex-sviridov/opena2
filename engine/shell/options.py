@@ -21,11 +21,11 @@ from allods2.common import as_fs
 
 from engine.ui.layout import Rect
 from engine.ui.orders import MainText
-from engine.ui.tooltip import TooltipTimer
 
 from .events import Key, Move, Press, Release, Wheel
 from .listbox import BTN, SCRLBARS, SHADOW, Focus, Fonts, SlotList, list_key, list_ops
-from .scene import Button, Frame, Scene, Shade, Sprite, Text, Tooltip
+from .scene import Button, Frame, Scene, Shade, Sprite, Text
+from .tips import Font2, Tips
 
 UI_SOUND = 2                                    # `click`: the dialog text buttons' press (audio.md 2.4)
 SLIDER_TEST = 100                               # `sfx[100]` (`0x420eb0(100)`), the slider test sample
@@ -78,25 +78,6 @@ def load_texts(fs):
     return {**t, "tunes": load_tunes(fs), "fonts": Fonts(fs), "tip_measure": Font2(fs)}
 
 
-class Font2:
-    """The tooltip font's measure (font2, loaded at the first tooltip); 7 px per character without an install."""
-
-    def __init__(self, fs):
-        self.fs, self.font = fs, None
-
-    def __call__(self, text):
-        if self.font is None and self.fs is not None:
-            from allods2.graphics import Font
-            try:
-                self.font = Font.load("graphics/font2/font2", self.fs)
-            except Exception:                           # noqa: BLE001  no font (synthetic file systems)
-                self.fs = None
-        if self.font is None:
-            return 7 * len(text)
-        from allods2.graphics.font import font_bytes
-        return self.font.measure(font_bytes(text))
-
-
 def load_tunes(fs):
     """`main/text/tunes.txt` (`<file>=<title>` lines, `0x475420`): file name -> title."""
     try:
@@ -106,7 +87,7 @@ def load_tunes(fs):
     return {k.strip().lower(): v.strip() for k, eq, v in (line.partition("=") for line in lines) if eq}
 
 
-class OptionsPages(Focus):
+class OptionsPages(Tips, Focus):
     """One options window at a time over a screen of `size`; `done` is set when it closes (`result`: ok / cancel / return).  `settings` is edited in place
     (the game page through a draft); `services` supplies `sound`, `apply_settings` (live values), `save_settings`, `tracks` (the current playlist) and `music_track`.
     `pointer` = where the mouse already is when the window opens (the hover clock starts at the opening, DECISION)."""
@@ -128,9 +109,7 @@ class OptionsPages(Focus):
         paths = (services.tracks() or ()) if page == SOUND else ()
         self.tracks = SlotList(TRACKS, [tunes.get(p.rsplit("/", 1)[-1].lower(), "") for p in paths])      # row 0 is selected, not the playing track (`+0x6c` = 0)
         self.focus = "return" if page == SOUND else None        # the first child the builder adds
-        self.tip_timer = TooltipTimer()
-        self.pointer = pointer
-        self.tip_timer.moved(pointer)
+        self.tips_open(size, texts.get("tip_measure") or Font2(None), pointer)
 
     def d(self, i):
         return self.texts["dialogs"].line(i)
@@ -306,19 +285,11 @@ class OptionsPages(Focus):
 
     def update(self, dt_ms):
         """The mouse manager's frame: `dt_ms` of frame time (the game itself is frozen under the window)."""
-        self.tip_timer.update(dt_ms, self.pointer, self.tooltip_text, self.texts.get("tip_measure") or Font2(None), self.size)
-
-    def tooltip_op(self):
-        tip = self.tip_timer.tip
-        return [Tooltip(tip.lines, tip.x, tip.y, tip.right, tip.bottom)] if tip is not None else []
+        self.tips_update(dt_ms)
 
     # -- events --------------------------------------------------------------------------------------------------------------------
     def event(self, ev):
-        if isinstance(ev, (Move, Press, Release)):
-            self.pointer = (ev.x, ev.y)
-            self.tip_timer.moved(self.pointer)
-        if isinstance(ev, (Press, Release, Key)):
-            self.tip_timer.hide()                         # every button / key message ends in `FUN_00427ea5`; the clock runs on, so the box returns only after a move
+        self.tips_event(ev)
         if isinstance(ev, Move):
             self.hot = self.at(ev.x, ev.y)
             self.focus_move(ev.x, ev.y)

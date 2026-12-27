@@ -21,6 +21,7 @@ from .events import Key, Move, Press, Release, Wheel
 from .listbox import FONT, LISTED, ROW, ROW_DARK, ROW_LIGHT, Focus, Fonts, SlotList, in_rect, list_key, list_ops
 from .options import UI_SOUND, load_texts
 from .scene import Button, Fill, Frame, Image, Scene, Shade, Text
+from .tips import Tips
 
 SIZE = (488, 360)                           # the snapped size of the constructor rect (100, 0x1e, 600, 0x1c2)
 LEFT = 0x28                                 # every child starts here and ends `0x28` from the right edge (list `0x40`: the scroll bar takes the rest)
@@ -30,6 +31,8 @@ EDIT_MAX = 0xFF                             # a guard: the description buffer is
 SELECTION_SHADE = 12                        # the selected text of the edit field (`0x4d61a9`)
 
 FALLBACK = {("d", 0): "Ok", ("d", 1): "Cancel", ("d", 0x9D): "Delete", ("d", 0x1D): "Save Game", ("d", 0x90): "Saved Games", ("d", 0x97): "Load Saved Game", ("d", 0x18): "Load Game",
+            ("d", 0x1A): "Confirm selection", ("d", 0x1B): "Cancel", ("d", 0x1E): "Enter a name for the saved game", ("d", 0x20): "Confirm selection", ("d", 0x21): "Cancel",
+            ("d", 0x9E): "Delete selected#saved game",
             ("m", 0x4B): "Yes", ("m", 0x4C): "No", ("p", 0x32): "Are you sure you want to delete game '", ("p", 0x33): "' ?",
             ("p", 0x37): "Restart last mission", ("p", 0x5F): "Abort mission and return to town"}
 NOT_SUPPORTED = "Loading a saved mission is not supported yet."          # only a `Shell` without a `mission_codec` (L10e-B sets it)
@@ -42,6 +45,7 @@ class Texts:
         from engine.ui.orders import MainText
         t = load_texts(fs)
         self.t = {"d": t["dialogs"], "p": t["patch"], "m": MainText.load(fs) if fs is not None else MainText()}
+        self.tip_measure = t["tip_measure"]
 
     def __call__(self, table, i):
         return self.t[table].line(i) or FALLBACK.get((table, i), "")
@@ -114,9 +118,9 @@ def edit_ops(edit, fonts, x, y, w, h, focused):
     return ops
 
 
-class SlotDialog(Focus):
+class SlotDialog(Tips, Focus):
     """What the two dialogs share: geometry, the list, the buttons (Ok / Delete / Cancel at 3W/20..7W/20, 8W/20..12W/20, 13W/20..17W/20), the nested Yes / No window.  Subclasses give
-    `rows()`, `select`, `ok()`, `delete_text()` and the draw of their header."""
+    `rows()`, `select`, `ok()`, `delete_text()` and the draw of their header, and `TIPS` = the `dialogs.txt` lines of the button tooltips."""
 
     def __init__(self, shell, slots, hidden):
         self.shell, self.slots_dir, self.hidden = shell, slots, hidden
@@ -131,6 +135,7 @@ class SlotDialog(Focus):
         self.list = SlotList(self.list_rect())
         self.refresh()
         self.focus = self.focus_children()[0][0]
+        self.tips_open(shell.size, self.texts.tip_measure, getattr(shell, "mouse", None))
 
     # -- geometry (relative to the dialog) ------------------------------------------------------------------------------------------------
     list_y, list_h, button_y = 0, 0, 0
@@ -158,7 +163,22 @@ class SlotDialog(Focus):
         self.list.set_rows(self.rows(), sel)
 
     def rows(self):
-        return [SS.entry_text(s) for s in self.slots]
+        return [s.description for s in self.slots]        # the rows hold the description only (`0x43e21b`, `0x43f0a8`); the date is in the row's tooltip
+
+    first = 0                                             # the list row of the first file
+
+    # -- tooltips (save-ui.md 2; slot 5 of the buttons `0x4d43b5`: a disabled button answers too) --------------------------------------------
+    TIPS = ()
+
+    def tooltip_text(self, pos):
+        """The text under the screen point `pos`; a row of the list shows its file with the date (`0x43de1b`), labels, the scroll bar and the nested Yes / No window have none."""
+        if self.box is not None:
+            return ""
+        b = self._button_at(*pos)
+        if b is not None:
+            return self.texts("d", self.TIPS[b])
+        row = self.list.tip_row(pos[0] - self.fx, pos[1] - self.fy)
+        return SS.entry_text(self.slots[row - self.first]) if row is not None and row >= self.first else ""
 
     def enabled(self):
         """(Ok, Delete, Cancel) enable flags."""
@@ -225,6 +245,7 @@ class SlotDialog(Focus):
 
     def event(self, ev):
         """None, or ("close",) / ("save", file, description) / ("load", file)."""
+        self.tips_event(ev)
         if self.box is not None:
             r = self.box.event(ev)
             if r is None:
@@ -279,6 +300,7 @@ class SlotDialog(Focus):
 
     def update(self, dt_ms):
         self.clock += dt_ms
+        self.tips_update(dt_ms)
 
     # -- drawing ------------------------------------------------------------------------------------------------------------------------
     def head_ops(self):
@@ -294,7 +316,7 @@ class SlotDialog(Focus):
             ops.append(Button(*self.abs(r), label, flags[i], i in (self.hot, self.focus) and flags[i], self.pressed == i and flags[i]))
         if self.box is not None:
             ops += self.box.ops()
-        return ops
+        return ops + self.tooltip_op()
 
     def scene_ops(self):
         return self.ops()
@@ -302,6 +324,9 @@ class SlotDialog(Focus):
 
 class SaveDialog(SlotDialog):
     list_y, list_h, button_y = 0x80, 0x90, 0x110 + 0x18
+
+    first = 1
+    TIPS, EDIT_TIP = (0x20, 0x9E, 0x21), 0x1E          # build slot `0x43ece0`
 
     links = {**SlotDialog.links, ("edit", "down"): "list"}
 
@@ -324,7 +349,12 @@ class SaveDialog(SlotDialog):
         return [("edit", self.edit_rect(), True)] + super().focus_children()
 
     def rows(self):
-        return [""] + [SS.entry_text(s) for s in self.slots]          # row 0 = the new file (`Add(&DAT_0061b1fc)`: the empty entry)
+        return [""] + super().rows()                      # row 0 = the new file (`Add(&DAT_0061b1fc)`: the empty entry, no tooltip)
+
+    def tooltip_text(self, pos):
+        if self.box is None and in_rect(self.edit_rect(), *pos):
+            return self.texts("d", self.EDIT_TIP)
+        return super().tooltip_text(pos)
 
     def enabled(self):
         return bool(self.text), len(self.slots) > 0 and self.list.sel > 0, True
@@ -382,6 +412,7 @@ class SaveDialog(SlotDialog):
 
 class LoadDialog(SlotDialog):
     list_y, list_h, button_y = 0x5C, 0xC0, 0x11C + 0x18
+    TIPS = (0x1A, 0x9E, 0x1B)                             # build slot `0x43df48`
 
     def __init__(self, shell, slots):
         super().__init__(shell, slots, hidden=False)

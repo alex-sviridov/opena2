@@ -8,8 +8,6 @@ button acts on the release over the pressed one (Cancel / Exit also play their s
 CONFIRMED in the L8 REA round (town-shop 9): the grids' cell rects and scroll arrows, the shelf rects, the buttons panel (the picture holds the buttons, `ShopButtonN` only while held, a caption and a
 number per button), Shift = the whole stack.  DECISIONs (INFERRED, town.md 5 "L8 as built"): (shopkeeper animations, highlights, tooltips and the doll drop were built later: shop-rea2, town-shop 11), the druid / Kaarg shops use their own art directories."""
 
-from types import SimpleNamespace
-
 from allods2.formats import itemdefs as idefs
 from allods2.text import decode_text
 
@@ -21,12 +19,9 @@ from engine.ui.orders import MainText
 from engine import shopkeeper as K
 
 from .events import Key, Move, Press, Release
-from engine.ui import pack as UP
-from engine.ui.tooltip import TooltipTimer
-
-from .chargen import measure_font2
-from .scene import Image, Portrait, Scene, Sprite, Text, Tooltip
+from .scene import Image, Portrait, Scene, Sprite, Text
 from .screen import Screen
+from .tips import DollTips
 from .tipswin import TipsWindow
 
 BASE = "graphics/interface/"
@@ -42,12 +37,12 @@ ENTER = {1: "sfx/town/shop/enter.wav", 2: "sfx/town_kaarg/shop/kin2.wav", 3: "sf
 DEPART = {1: "sfx/town/shop/depart.wav", 2: "sfx/town_kaarg/shop/kotdel.wav", 3: "sfx/town_druid/shop/dotdel.wav"}
 AMBIENT = {1: "sfx/town/shop/inshop.wav", 2: "sfx/town_kaarg/inn/kvox5.wav", 3: "sfx/town_druid/inn/dforest2.wav"}     # `+0xbc` the InShop loop (CONFIRMED order of the druid / Kaarg load strings: the loop is the 8th sound, `Dforest2` / `Kvox5`)
 CLICK_UI = 1
-TIPS_RECT = (0, 162, 312, 136)                             # `0x4b8cbe`: SetRect (0, 0xa2, 0x138, 0x12a) = 312 x 136
+TIPS_RECT = (164, 162, 312, 136)                           # `0x4b8cbe`: SetRect (0, 0xa2, 0x138, 0x12a) = 312 x 136 in its parent, the shopkeeper panel `+0x74` at (164, 0) (`0x4b8cee`)
 TIPS_TABLE = 4                                             # `#tips4` the first time an item lies on the table (`0x4b9144`)
 HOLD_AT = 40                                               # the carried item's hot spot (40, 40)
 
 
-class Shop(Screen):
+class Shop(DollTips, Screen):
     name, view = "shop", "shop"
     music = None                                    # the scene's playlist keeps playing (town-shop 6)
 
@@ -56,8 +51,6 @@ class Shop(Screen):
         self.state = None
         self.hover = self.pressed = None
         self.clip = None
-        self.pointer = None
-        self.tip_timer = TooltipTimer()
 
     @property
     def core(self):
@@ -89,6 +82,7 @@ class Shop(Screen):
         self.art = ART[core.town]
         self.portrait_cache, self.mask_cache = {}, {}
         self.tips_shown_table = False
+        self.tips_open_screen()
         self.hint = sh.settings.tips and sh.campaign is not None       # `+0x5d8 == 2`: the campaign
         self.tips_key = 3
         self.tips_win = TipsWindow(TIPS_RECT, self.main, self._tips_wrap, self._tips_measure)
@@ -127,28 +121,8 @@ class Shop(Screen):
 
     def doll_slot(self, x, y):
         """The equipment slot index under a point of the info panel (the doll's hit mask: id = slot + 1, the body 0), None for none."""
-        entry = self.state.entry()
-        if entry is None or entry.state is None or self.assets is None:
-            return None
         ix, iy, _, _ = P.INFO_PANEL
-        mx, my = x - ix, y - iy - 2
-        if not (0 <= mx < 160 and 0 <= my < 240):
-            return None
-        key = (entry.number, tuple(i.code for i in entry.state.equipment))
-        if key not in self.mask_cache:
-            try:
-                from allods2.graphics import paperdoll
-                from engine.ui import info
-                t = self.assets.unit_stats().lookup(True, entry.server_id)
-                layers = info.doll_mask_layers(SimpleNamespace(item_table=self.assets.items()), I._unit_of(t, entry))
-                self.mask_cache[key] = paperdoll.hit_mask(layers, self.shell.fs)
-            except Exception:                           # noqa: BLE001  no mask: the doll is not a source
-                self.mask_cache[key] = None
-        mask = self.mask_cache[key]
-        if mask is None:
-            return None
-        v = int(mask[my][mx])
-        return v - 1 if v >= 1 else None
+        return self.hero_slot(self.state.entry(), x - ix, y - iy - 2)
 
     def hit(self, x, y):
         x, y = self._local(x, y)
@@ -220,27 +194,20 @@ class Shop(Screen):
 
     def update(self, dt_ms):
         self.keeper.update(dt_ms)
-        self.tip_timer.update(dt_ms, self.pointer, self.tooltip_text, lambda t: measure_font2(self.shell, t), (640, 480))
+        self.tips_update(dt_ms)
         return None
 
     # -- tooltips (shop-tooltips-rea.md, CONFIRMED slot 5 of each panel) ----------------------------------------------------------------
-    def _item_tip(self, item):
-        if item is None or not item.code:
-            return ""
-        table = self.state.table
-        if table is None:
-            return ""
-        try:
-            spells = self.assets.spells() if self.assets is not None else None
-            return UP.item_name(SimpleNamespace(item_table=table, spell_table=spells), item, self.main)
-        except Exception:                                # noqa: BLE001  an item the text builder cannot describe shows nothing
-            return ""
+    def tip_table(self):
+        return self.state.table
 
     def tooltip_text(self, pos):
         """The text under the screen point `pos`, '' for none.  The stock, table, pack and info panels are silent while an item is carried; the shopkeeper panel and the buttons
         (never a tooltip) are not gated on it."""
         x, y = self._local(*pos)
         st, line = self.state, self.main.line
+        if self.under_tips_window(x, y):
+            return ""
         sx, sy, _, _ = P.SHOPKEEPER_PANEL
         if P.rect_has(P.SHOPKEEPER_PANEL, x, y):
             for i, r in enumerate(P.SHELF_RECTS_BY_TOWN[self.core.town]):          # no open test: the druid's elven shelf answers while locked
@@ -253,7 +220,7 @@ class Shop(Screen):
         if P.rect_has(P.STOCK_PANEL, x, y):
             for i in range(P.STOCK_COLS * P.STOCK_ROWS):
                 if P.rect_has(P.stock_cell(i), x, y):
-                    return self._item_tip(st.item_at(P.KIND_SHELF + st.shelf, st.scroll["stock"] + i))
+                    return self.item_tip(st.item_at(P.KIND_SHELF + st.shelf, st.scroll["stock"] + i))
             for k, r in enumerate(P.STOCK_ARROWS):
                 if P.rect_has(r, x, y):
                     return line((P.T_UP, P.T_DOWN)[k])
@@ -262,7 +229,7 @@ class Shop(Screen):
             if P.rect_has(panel, x, y):
                 for k in range(P.STRIP_COLS):
                     if P.rect_has(P.strip_cell(panel, k), x, y):
-                        return self._item_tip(st.item_at(kind, st.scroll[key] + k))
+                        return self.item_tip(st.item_at(kind, st.scroll[key] + k))
                 if key == "pack":                                                   # the table's own arrows have no test: its text covers them
                     for k, r in enumerate(P.STRIP_ARROWS[key]):
                         if P.rect_has((panel[0] + r[0], panel[1] + r[1], r[2], r[3]), x, y):
@@ -273,22 +240,13 @@ class Shop(Screen):
                 return line((P.T_PREV, P.T_NEXT)[k])
         if P.rect_has(P.INFO_PANEL, x, y):
             s = self.doll_slot(x, y)
-            return self._item_tip(st.item_at(P.KIND_EQUIP, s)) if s is not None else ""
+            return self.item_tip(st.item_at(P.KIND_EQUIP, s)) if s is not None else ""
         return ""
-
-    def tooltip_op(self):
-        tip = self.tip_timer.tip
-        if tip is None:
-            return []
-        ox, oy = self.origin
-        return [Tooltip(tip.lines, tip.x + ox, tip.y + oy, tip.right + ox, tip.bottom + oy)]
 
     # -- input -----------------------------------------------------------------------------------------------------------------------
     def event(self, ev):
         st = self.state
-        if hasattr(ev, "x"):
-            self.pointer = (ev.x, ev.y)
-            self.tip_timer.moved(self.pointer)
+        self.tips_event(ev)
         if isinstance(ev, Move):
             self.hover = self.hit(ev.x, ev.y)
         elif isinstance(ev, Press) and ev.button == 3:

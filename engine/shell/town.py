@@ -14,12 +14,16 @@ from .events import Key, Move, Press, Release
 from .options import SOUND, OptionsPages, load_texts
 from .scene import Button, Fill, Frame, Image, Scene, Sprite, Text
 from .screen import Screen
+from .tips import Tips
 from .tipswin import TipsWindow
 
 W, H = 360, 280
 PAD, ROW, GAP = dialog.CORNER, 24, 6
 CLICK = "sfx/chrgen/ok.wav"
 TIPS_RECT = (0x148, 0, 0x280 - 0x148, 0xC8)       # the scene's tips window `0x4dec24(0x467, 0x148, 0, 0x280, 0xc8, text)` (`0x4ca8b5`, `0x4ce714`, `0x4d0e19`: the three scene classes alike), CONFIRMED
+# The tooltips of the picture's regions = `main.txt` lines by hit-mask value (slot 5 `0x4cddc3` of the human and druid scenes, `0x4d31bd` of Kaarg, CONFIRMED; the other regions have none)
+REGION_TIP = {TS.SHOP: 0xE9, TS.INN: 0xEC, 4: 0xEA, TS.LEAVE: 0xED, TS.MENU: 0xEB}      # Shop, Inn, School of Magic and Martial Arts, Start Mission, "Click to bring up the Main Menu"
+KAARG_TIP = {**REGION_TIP, 4: 0x168, 0x200: 0x167, 0x400: 0x16A, 0x800: 0x169}            # Girl, Girl, Sleeping man, Guard
 TIPS_OF_TOWN = {2: 12, 3: 11}                     # scene class of town 2 (Kaarg, `0x4d0d46`) -> `#tips12`, town 3 (druid, `0x4ce641`) -> `#tips11`, every other town (`0x4ca7e2`) -> `#tips1`
 
 
@@ -169,7 +173,7 @@ class SceneMenu:
         return ops
 
 
-class TownScene(Screen):
+class TownScene(Tips, Screen):
     """The town scene (L6, docs/engine/town-scenes.md): the picture, the hit mask, the animations.  A left press acts (not the release), the pointer drives the
     hover, ESC opens the scene menu `0x41f` (CONFIRMED `0x484a76`: `game+0x3d4` is never written, so it is empty), Enter does nothing.  `engine.townscene.SceneState` is the model; without the install a stand-in of three rectangles (shop / inn / leave) keeps the visit loop
     runnable.  The scene is rebuilt at every opening, as the exe's loader does; leaving it (click on shop / inn / leave) runs the close hook: every sound slot is released."""
@@ -194,6 +198,7 @@ class TownScene(Screen):
         self.state = TS.SceneState.build(spec, self.shell.rng, self.shell.scene_globals, var=core.camp.get)
         self.menu = self.options = self.dialog = self.story = None
         self._open_tips(core.town or 1)
+        self.tips_open_screen()
         if self.shell.mouse is not None:
             self.state.hover(self._region(*self.shell.mouse))
         self._sounds()
@@ -263,6 +268,13 @@ class TownScene(Screen):
 
     def _region(self, x, y):
         return self.mask.region_at(x, y, self.origin)
+
+    def tooltip_text(self, pos):
+        """The text of the region under the screen point; nothing while a window is open over the scene."""
+        if self.story is not None or self.dialog is not None or self.menu is not None or self.under_tips_window(pos[0] - self.origin[0], pos[1] - self.origin[1]):
+            return ""
+        line = (KAARG_TIP if self.core.town == 2 else REGION_TIP).get(self._region(*pos))
+        return self.main.line(line) if line is not None else ""
 
     def point_of(self, region):
         """Screen coordinates of a point of `region` (tests, scripted clicks); None when the mask has none."""
@@ -334,6 +346,7 @@ class TownScene(Screen):
         return None
 
     def event(self, ev):
+        self.tips_event(ev)
         if self.story is not None:
             self.story.event(ev)
             if self.story.closed:
@@ -375,6 +388,7 @@ class TownScene(Screen):
             self.dialog.update(dt_ms)
         if self.options is not None:
             self.options.update(dt_ms)
+        self.tips_update(dt_ms)
         self.state.advance(dt_ms)
         self._sounds()
         return None
@@ -396,4 +410,4 @@ class TownScene(Screen):
             ops += self.dialog.scene_ops()
         elif self.menu is not None:
             ops += self.options.scene().ops if self.options is not None else self.menu.scene_ops()
-        return Scene(ops)
+        return Scene(ops + self.tooltip_op())

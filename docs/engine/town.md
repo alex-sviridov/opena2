@@ -140,7 +140,7 @@ Answered by REA (details in the window docs): inn button rects and captions; the
 
 **Still open, with the reason** (none changes a rule; each is read at the build step that draws it):
 - needs a run of the exe (no Wine / display here): client price vs server price of stock;
-- pure pixel / art reading: the pixel positions of the three shop numbers, the stock grid draw (`0x4b392a`), the shop panel tooltips, the druid / Kaarg shelf rects and animation tables, the last frame numbers of the druid / Kaarg ambient events. (Answered 2026-11-16: the info panel position, the `backinv*` rule and the path-edge tracer, below.)
+- pure pixel / art reading: the pixel positions of the three shop numbers, the stock grid draw (`0x4b392a`), the druid / Kaarg shelf rects and animation tables, the last frame numbers of the druid / Kaarg ambient events. (Answered 2026-11-16: the info panel position, the `backinv*` rule and the path-edge tracer, below.)
 
 ## 7. Working guesses for the still-open items (**GUESS**, not facts)
 
@@ -152,7 +152,7 @@ Each stays in [open-questions.md](../open-questions.md) (marked "guess in town.m
 | the three shop numbers' positions | gold, buy total, sell total drawn **centred horizontally in the button's rect, in its lower half**, caption in the upper half, font `0xa`; Exit none | caption + number share the button (draw order: caption, then number) |
 | ~~"HIRED" anchor / sprite in a figure cell~~ | **answered (L7, CONFIRMED `0x497adf`):** the sprite (48 x 64, the cell size) is drawn at the cell top-left; "HIRED" is centred on the cell (both axes), font2, table `0x620ea0` | town-inn 6 |
 | stock grid draw | 2 x 3 cells of 80 x 80, item icon centred, stack count bottom-right, price bar as in [items](../data/items.md) | grid size from the panel rect |
-| shop tooltips | the item tooltip builder of the pack strip (`FUN_0043901f` text); panel hints = `#tips3` / `#tips4`, no other tooltips | no other text source found |
+| shop tooltips | the item tooltip builder of the pack strip (`FUN_0043901f` text); panel texts and buttons: [shop-tooltips-rea](shop-tooltips-rea.md); `#tips3` / `#tips4` are the tips windows | |
 | druid / Kaarg shelf rects and animations | **the human 2 x 2 shelf rects** (A..D), shelf order armor / magic / potion / weapon (Kaarg 4th = weapons, druid 4th = elven, gated by `Var(0x302)`); idle animation = the human scheme (100 ms steps) | one shared base class `0x4b9cf5` |
 | druid / Kaarg ambient events | same cadence as the human one: `D = rand / 16 + 3000` ms between events, a sound fires at **frame 30** of its animation, water / dish sounds one random of four per 100 ms step when the frame is 0 | the slot table and the human scheduler |
 

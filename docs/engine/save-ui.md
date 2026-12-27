@@ -14,7 +14,7 @@ goldens `save_dialog`, `save_dialog_typed`, `load_dialog`, `delete_confirm` (`go
   is dropped from the list (`FUN_0044fd70`: its `cFileName` was cleared). INFERRED: a multiplayer save is listed as well (the same header).
 * **Order: newest first** (CONFIRMED comparator `0x43dc0f` = `CompareFileTime(b.ftLastWriteTime, a.ftLastWriteTime)`, qsort `FUN_00583a80` over the 0x140-byte find records). Ties: unspecified in the exe; the engine sorts by name.
 * **Row text** (CONFIRMED format `0x5f06f0`, the CTime getters `0x44dfe0` year `tm+0x14 + 0x76c`, `0x44e000` month `tm+0x10 + 1`, `0x44e020` day `tm+0xc`, `0x44e040` / `0x44e060` / `0x44e080` h / m / s, `FUN_0059e723(0)` =
-  local time of `ftLastWriteTime`): `"%s  %02d.%02d.%d  %02d:%02d:%02d"` = description, two spaces, **day.month.year**, two spaces, hour:minute:second. `saveslots.entry_text`.
+  local time of `ftLastWriteTime`): `"%s  %02d.%02d.%d  %02d:%02d:%02d"` = description, two spaces, **day.month.year**, two spaces, hour:minute:second. `saveslots.entry_text`. This string is the row's **tooltip** (string array `window+0x80`, set by `0x43de02`); the row itself is drawn with the description alone (the list model's array `+0x64`, draw `0x4d8c45`), section 2 "Tooltips".
 * **New file name** (CONFIRMED `FUN_0043ece0`): the numbers are the four characters at 4..7 of each **listed** file name read as digits (`c - '0'` x 1000 / 100 / 10 / 1, no digit check), sorted ascending; no listed file = 0, else the
   first position `i` where `sorted[i] != i`, else `last + 1`; printed `game%04ld.sav` (`game000%ld`, `game00%ld`, `game0%ld` by size, `game%ld.sav` from 1000 on, the same text as `%04d`; the four literals `0x5f0714`, `0x5f0724`, `0x5f0734`, `0x5f0744`). An unlisted file with that name
   (invalid, or the hidden ones) is overwritten. `saveslots.new_name`.
@@ -34,12 +34,16 @@ the window (`W` = 488; INFERRED that `FUN_0041e250` returns the parent's width: 
 | **Save** (`FUN_0043ebf6`, class `0x5cbe50`, build `0x43ece0`) | caption label | 2 | (0x28, 0x20, W-0x50, 0x18) | d `0x1d` "Save Game" | flag 2 = centred |
 | | edit field | 1 | (0x28, 0x44, W-0x50, 0x18) | tooltip d `0x1e` "Enter a name for the saved game" | class `FUN_004d601b` |
 | | label | 0 | (0x28, 0x68, W-0x50, 0x18) | d `0x90` "Saved Games" | left |
-| | list box | 3 | (0x28, 0x80, W-0x68, 0x90) | tooltip d `0x1f` "Saved Games" | class `FUN_0043ddb9` over `FUN_004d82f8`; the scroll bar (id 10, `FUN_004da54d`) is the 24 px right of it (x 424..448) |
+| | list box | 3 | (0x28, 0x80, W-0x68, 0x90) | own tooltip per row (below); the constructor text d `0x1f` "Saved Games" is never shown | class `FUN_0043ddb9` over `FUN_004d82f8`; the scroll bar (id 10, `FUN_004da54d`) is the 24 px right of it (x 424..448) |
 | | buttons | 4 / 6 / 5 | y `0x128..0x140` (list bottom `0x110` + 0x18 .. + 0x30); x `3W/20..7W/20`, `8W/20..12W/20`, `13W/20..17W/20` | Ok (d 0), Delete (d `0x9d`), Cancel (d 1); tooltips d `0x20` "Confirm selection", `0x9e` "Delete selected#saved game", `0x21` "Cancle" | messages `0x479` / `0x475` / `0x47a` |
 | **Load** (`FUN_0043deaf`, class `0x5cbdc8`, build `0x43df48`) | caption label | 1 | (0x28, 0x20, W-0x50, 0x18) | d `0x97` "Load Saved Game" | centred |
 | | label | 2 | (0x28, 0x44, W-0x50, 0x18) | d `0x18` "Load Game" | left (a second heading under the caption) |
-| | list box | 3 | (0x28, 0x5c, W-0x68, 0xc0) | tooltip d `0x19` "Select Game to load" | + scroll bar id 10 |
-| | buttons | 4 / 6 / 5 | y `0x134..0x14c`, same x | Ok (tooltip d `0x1a` "Confirm selection"), Delete, Cancel (tooltip d `0x1b`) | same messages |
+| | list box | 3 | (0x28, 0x5c, W-0x68, 0xc0) | own tooltip per row (below); the constructor text d `0x19` "Select Game to load" is never shown | + scroll bar id 10 |
+| | buttons | 4 / 6 / 5 | y `0x134..0x14c`, same x | Ok (tooltip d `0x1a` "Confirm selection"), Delete (tooltip d `0x9e`), Cancel (tooltip d `0x1b` "Cancel") | same messages |
+
+**Tooltips (CONFIRMED; the same in the main menu, a town and a mission).** Edit field, Ok, Delete and Cancel use the generic slot 5 `0x4d43b5` (the widget's own string, the texts of the table), which ignores the enabled flag: a disabled Ok / Delete answers too. The list (vtable `0x5cbd38`) has its own slot 5
+`0x43de1b`: the row under the pointer (`0x4d852a`) gives "description  DD.MM.YYYY  HH:MM:SS" (section 1); nothing below the last row, and nothing on row 0 of the Save window (its strings are empty, `0x43efaa` / `0x43efc0`). Labels, the scroll bar and the Yes / No question have none. Delay, box and hiding: [ui-layout 11.6b](ui-layout.md).
+Engine: `saveload.SlotDialog.tooltip_text` over the shared mixin `engine/shell/tips.py` ([shell 5.1](shell.md)); `backend_pygame/fileview.py` drives it over the mission.
 
 The button rects use integer division. Hot keys: none besides the common ones (Tab focus, ESC = message `0x446`, [ui-layout 11.4](ui-layout.md#114-in-game-menu-pause-freeze)). Sounds: the dialog text button's
 press sound (`UI_SOUND` = sfx id 2, as the options windows); no other sound is made by these windows. List, edit field, focus and keys: section 6.
@@ -53,8 +57,8 @@ press sound (`UI_SOUND` = sfx id 2, as the options windows); no other sound is m
 * **No overwrite question** exists: the closing handler `FUN_004891d8` (case `this+0x140`) runs `FUN_0048dc9f` at once on `0x445`; then, if the mask is 1 (a mission) and not paused, the tick clock is re-based; the window is freed.
 * **Delete** (`0x475`): `sel = FUN_0044f0f0()`; `sel != 0` (row 0 cannot be deleted) opens the confirmation: text window `FUN_00444243(1, 0x40, 100, 0x17c, 0x252, text, 0, 4)` (case 4 = **Yes** main `0x4b` / **No** main `0x4c`, results `0x447` /
   `0x448`; constructor size 316x494 -> text-window rules of [ui-layout 11.4](ui-layout.md#114-in-game-menu-pause-freeze), `widgets.text_window`), text = `patch.txt 0x32` "Are you sure you want to delete game '" + the row's string +
-  `patch.txt 0x33` "' ?". Yes: `DeleteFileA(file)`, the row is removed from the three arrays, the selection moves to `FUN_0044f0f0()` and the `0x46e` message is re-sent (the new row's text fills the field). INFERRED: the row string
-  quoted is the description only (`FUN_0044f2d0` reads the list model; the exe adds the description there, the formatted "description + date" is a second array); the engine quotes the description.
+  `patch.txt 0x33` "' ?". Yes: `DeleteFileA(file)`, the row is removed from the three arrays, the selection moves to `FUN_0044f0f0()` and the `0x46e` message is re-sent (the new row's text fills the field). The row string
+  quoted is the description only (CONFIRMED, section 6: `FUN_0044f2d0` reads the list model; the formatted "description + date" is the second array, the tooltips); the engine quotes the description.
 * **Cancel** (`0x47a`) and ESC: close with `0x446`, nothing written.
 * The Save window is reachable only from the in-game menus: message `0x41a` (mode 0 or 1), which first clears the description (`this+0x148`) and the file name (`this+0x248`).
 
@@ -103,7 +107,7 @@ save is therefore always written from a scene, and a load of it stands in that s
 
 The consolidated list (original <-> here, town / mission-start / mid-mission, with `save-info` / `save-diff`) is [save 10](save.md#10-verify-in-game-one-list-the-users-real-game-check); the items below are the window-level details it refers to.
 
-1. **Save from a town scene** (ESC or the star region -> Save Game): the window's look against the original (caption, edit field, "Saved Games" label, list, Ok / Delete / Cancel positions, scroll bar); the date format `DD.MM.YYYY  HH:MM:SS` and the two spaces; the empty first row.
+1. **Save from a town scene** (ESC or the star region -> Save Game): the window's look against the original (caption, edit field, "Saved Games" label, list, Ok / Delete / Cancel positions, scroll bar); the rows show the description only, the tooltip of a row adds `DD.MM.YYYY  HH:MM:SS` after two spaces; the empty first row has no tooltip.
 2. **Overwrite**: save twice with the same text (the second goes to the same file, no question); pick a row, retype, Ok (overwrites that row's file).
 3. **Original <-> engine files**: copy an original `game*.sav` made in a town into the engine's slot folder: it must list, load and stand in the town scene (party, gold, inventory, spell books, variables); copy an engine save into the original's folder: it must list with the same text and load
    (the L10c INFERRED parts of the stream: [saves 7](../formats/saves.md#7-code)). Check which town the original shows (the saved location) and that the shop stock after the load is regenerated.

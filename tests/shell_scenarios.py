@@ -172,8 +172,8 @@ def fake_save(path, description, mtime):
 
 
 def saveload_golden(install, backend, art):
-    """The three L10d windows (docs/engine/save-ui.md): Save with a row picked and text typed, Load over the main menu (the auto-save row first), the delete confirmation.  The dates are
-    drawn in UTC (the folder's file times are fixed)."""
+    """The three L10d windows (docs/engine/save-ui.md): Save with a row picked and text typed, Load over the main menu (the auto-save row first), the delete confirmation.  The
+    folder's file times are fixed and read in UTC."""
     import os
     import tempfile
     import time

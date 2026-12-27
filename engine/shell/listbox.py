@@ -98,6 +98,12 @@ class SlotList:
         k = max(0, y - ry - 1) // ROW
         return min(self.top + k, len(self.rows) - 1) if k < self.visible else None
 
+    def tip_row(self, x, y):
+        """The row whose tooltip answers at (x, y) (`0x43de1b`, row `0x4d852a`): as `row_at`, but None below the last row."""
+        rx, ry, rw, rh = self.rect
+        k = max(0, y - ry - 1) // ROW
+        return self.top + k if in_rect(self.rect, x, y) and k < self.visible and self.top + k < len(self.rows) else None
+
 
 def scroll_bar_ops(x, y, h, pos, count):
     """The vertical scroll bar (`0x4da80f`, 24 wide; CONFIRMED): caps, rail tiles, the thumb last, every frame over its (+4, +4) shadow.  `pos` / `count` = the **selected** row

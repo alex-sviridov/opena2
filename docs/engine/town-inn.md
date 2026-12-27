@@ -91,6 +91,15 @@ Engine: `engine.inn.Ambient` (`_druid`, `_kaarg`, `objects()`), drawn by `engine
 
 `FUN_004384f0(slot, path)` only allocates a 0x14-byte sound object holding the path (`FUN_0045a1a2`): **no file is read at load**. The first play (`FUN_0045aa2f`) calls the lazy loader `0x45a3f4` when the object has no buffers; if that leaves them null nothing is played and nothing is reported. So the absent `Kin1.wav` is **silent, not an error** (the Kaarg inn has no entry sound).
 
+## 3f. Tooltips (CONFIRMED slot 5 routines)
+
+* Info panel (`0x4ae232`, the mission's window 7): previous / next hero arrow main `0x34` / `0x35`; the mode button `0xc` in text mode, `0xd` in picture mode; in picture mode the item under the pointer on the hero's doll (`FUN_0043901f`).
+* Left sheet (`0x495bfd`): the item on the selected person's doll, the hit mask read at (x - 12, y - 240).
+* The three buttons, the figures and the tips window have none.
+* Not built: the statistics rows (`0x46b9f0`, info panel in text mode and the left sheet) and the award cells of the centre panel (`0x4995da`).
+
+Engine: `Inn.tooltip_text` over `tips.DollTips` ([shell 5.1](shell.md)).
+
 ## 4. What the headless side can test, what needs eyes
 
 Headless (pure, from the tables): the word lookup (`FUN_0049ab92`), the four handlers' state changes (bit 31 toggle, `TalkTo` calls and their order, chapter-dependent text keys), the key strings against `town.txt`, the sound slot per action; the equivalent of "a player who clicks everyone" is already `CampaignGame.visit_towns()` (L1), so the build step's test is: the window's click sequence yields the same `TalkTo` words and the same roster as `visit_towns` for the same policy.

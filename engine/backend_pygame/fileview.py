@@ -16,6 +16,8 @@ def run_file_dialog(kind, screen, backdrop, shell, painter=None, cursors=None, a
     painter = painter or Painter(shell.fs)
     cursors = cursors or CursorSprites(shell.fs)
     dialog = (SL.SaveDialog if kind == "save" else SL.LoadDialog)(shell, shell.slots)
+    pos = pygame.mouse.get_pos() if pygame.mouse.get_focused() else None      # the tooltip's hover clock starts where the pointer is
+    dialog.tips_open(shell.size, dialog.texts.tip_measure, pos)
     clock = pygame.time.Clock()
     result, closed = None, False
     while True:

@@ -13,6 +13,7 @@ from allods2.text import decode_text
 
 from engine import inn as I
 from engine import townscene as TS
+from engine.shop import Bag
 from engine.ui import story
 from engine.ui.layout import Rect
 from engine.ui.orders import MainText
@@ -21,6 +22,7 @@ from engine.ui.widgets import widget_rect
 from .events import Key, Move, Press, Release
 from .scene import Button, Frame, Image, Portrait, Scene, Sprite, Text
 from .screen import Screen
+from .tips import DollTips
 from .tipswin import TipsWindow
 
 D = "graphics/interface/inn/"
@@ -30,6 +32,8 @@ HERO_BACK_TEXT = "graphics/interface/TextBackR.bmp"
 MODE_FILES = ("graphics/interface/TextMode.bmp", "graphics/interface/HumanMode.bmp")        # drawn in text mode / picture mode at (0x80, 4) of the panel (`0x4af659`-`0x4af6d3`)
 ARROW_FILES = ("graphics/interface/ar1.bmp", "graphics/interface/ar2.bmp")
 CLICK_UI = 1                                        # the info panel's arrow click (`0x4aebc8`: `FUN_00420eb0(1)` = sfx.reg id 1 = Click00, priority `0xdc`): CONFIRMED
+T_PREV, T_NEXT, T_PICTURE, T_STATS = 0x34, 0x35, 0xC, 0xD                      # main.txt tooltips of the info panel (slot 5 `0x4ae232`): the arrows, the mode button in text / picture mode
+SHEET_DOLL = (12, 240)                              # the left sheet's doll in its slot 5 (`0x495bfd`): the hit mask is read at (x - 12, y - 240)
 STEP_MS = 125                                       # `0x4980b0`: the selected figure's frame step
 TIPS_RECT = (160, 0, 312, 200)                      # `0x49ad49`: the tips window in the centre panel
 FIGURE_FRAMES = 8
@@ -55,7 +59,7 @@ class Wrapper:
         return [b.decode("cp866", "replace") if isinstance(b, bytes) else b for b in self.font.wrap(text, width)]
 
 
-class Inn(Screen):
+class Inn(DollTips, Screen):
     name, view = "inn", "inn"
     music = None                                    # the scene's playlist keeps playing (town-hero 6)
 
@@ -105,7 +109,8 @@ class Inn(Screen):
         self.ambient = I.Ambient(core.town, sh.rng, self._ambient_frames())
         self.hint = sh.settings.tips
         self.tips_win = TipsWindow(TIPS_RECT, self.main, self._tips_wrap, self._tips_measure)
-        self.portrait_cache = {}
+        self.portrait_cache, self.mask_cache = {}, {}
+        self.tips_open_screen()
         sh.play(I.ENTER[core.town])                      # `+0xa4`: the open sound at the end of the load
         sh.services.loop(self.ambient.loop)              # `FUN_004a0ff0(+0x90)`: the ambient loop (human `water.wav`)
 
@@ -179,6 +184,32 @@ class Inn(Screen):
         f = I.cell_at(x, y, self.state.count)
         return None if f is None else ("figure", f)
 
+    # -- tooltips (CONFIRMED slot 5 of the info panel `0x4ae232` and of the left sheet `0x495bfd`; the buttons and the figures have none) ----------
+    def tooltip_text(self, pos):
+        x, y = self._local(*pos)
+        if self.dialogue is not None or self.under_tips_window(x, y):
+            return ""
+        for r, line in ((I.ARROWS[0], T_PREV), (I.ARROWS[1], T_NEXT), (I.MODE_BUTTON, T_PICTURE if self.info_text else T_STATS)):
+            if I.rect_has(r, x, y):
+                return self.main.line(line)
+        if I.rect_has(I.INFO_PANEL, x, y) and not self.info_text:
+            entry, mx, my = self.state.shown_hero(), x - I.INFO_PANEL[0], y - I.INFO_PANEL[1] - 2
+            if entry is None or self.assets is None:
+                return ""
+            if entry.state is not None:
+                slot = self.hero_slot(entry, mx, my)
+                return self.item_tip(Bag(entry).slots().get(slot + 1)) if slot is not None else ""
+            t = self.assets.unit_stats().lookup(True, entry.server_id)       # a hero never in a world: the template's own gear, as `hero_portrait` draws it
+            return self._template_tip(("n", entry.number), t, mx, my)
+        p = self.state.person()
+        if p is not None and p.template is not None and (p.hero or p.template.kind == "human"):
+            return self._template_tip(("p", self.state.sel, p.a), p.template, x - SHEET_DOLL[0], y - SHEET_DOLL[1])
+        return ""
+
+    def _template_tip(self, key, template, mx, my):
+        slot = self.mask_slot(key, lambda: template, None, mx, my) if template is not None else None
+        return self.item_tip(self.template_item(template, slot)) if slot is not None else ""
+
     def point_of(self, kind, i):
         """Screen coordinates of the middle of a button / figure / arrow (tests, scripted clicks)."""
         ox, oy = self.origin
@@ -241,6 +272,7 @@ class Inn(Screen):
 
     # -- input -----------------------------------------------------------------------------------------------------------------------
     def event(self, ev):
+        self.tips_event(ev)
         if self.dialogue is not None:
             return self._dialogue_event(ev)
         if isinstance(ev, Move):
@@ -302,6 +334,7 @@ class Inn(Screen):
     # -- time -----------------------------------------------------------------------------------------------------------------------------
     def update(self, dt_ms):
         self.clock += dt_ms
+        self.tips_update(dt_ms)
         self.ambient.advance(dt_ms)
         for path in self.ambient.take_events():
             self.shell.play(path)
@@ -404,7 +437,7 @@ class Inn(Screen):
             ops += self.tips_win.ops(self.tips_text(), self.hover[0] if self.hover and len(self.hover) == 1 else None, self.pressed[0] if self.pressed and len(self.pressed) == 1 else None, ox, oy)
         if self.dialogue is not None:
             ops += self._dialogue_ops()
-        return Scene(ops)
+        return Scene(ops + self.tooltip_op())
 
     def _dialogue_ops(self):
         d = self.dialogue

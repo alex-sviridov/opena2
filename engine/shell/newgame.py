@@ -31,6 +31,7 @@ from allods2.text import decode_text
 from .events import Key, Move, Press, Release
 from .scene import Image, Scene, Sprite, Text
 from .screen import Screen
+from .tips import Tips
 from .tipswin import TipsWindow
 
 DIR = "graphics/interface/chrgen/precreate/"
@@ -45,6 +46,9 @@ BIG_AT = ((112, 44), (112, 44), (260, 44), (260, 44))
 PARTNER = (1, 0, 3, 2)                                  # the other pane of a pair: h1sel2, h2sel1, h3sel4, h4sel3
 CANCEL_AT, OK_AT, PLATE_AT = (16, 400), (548, 400), (172, 396)   # INFERRED by template matching (shell.md 3.3); the hover pictures `cancell` / `okl` are INFERRED too
 NAME_AT, NAME_FONT, NAME_MAX = (300, 433), 4, 10
+# The tooltips = `main.txt` lines by mask value (slot 5 `0x4374bf`, CONFIRMED): Easy / Medium / Hard, Male / Female fighter, Female / Male mage, Cancel, OK; the name's edit widget (`0x432555`)
+TIP_LINES = {20: 0xF7, 40: 0xF8, 60: 0xF9, 80: 0xFA, 100: 0xFC, 120: 0xFD, 140: 0xFB, CANCEL: 0xFF, OK: 0xFE}
+NAME_TIP, NAME_RECT = 0x100, (300, 433, 164, 16)
 PLATE_W = 312                                               # tablol.bmp
 HERO_NAMES = ("Aldor", "Sagita", "Galinel", "Gildarius")      # male fighter, female fighter, female mage, male mage (npcnames 0x17..0x1a; 0x19 / 0x1a are Gildarius / Galinel in the file)
 HERO_CODE = (0x00, 0x80, 0xC0, 0x40)                    # `window+0x484 >> 0` per hero value: bit 0x40 mage, bit 0x80 female (`4891d8`, table `0x5cdd60`)
@@ -71,7 +75,7 @@ def is_default_name(name):
     return name.lower() in {n.lower() for n in HERO_NAMES} | {UNNAMED.lower()}
 
 
-class NewGame(Screen):
+class NewGame(Tips, Screen):
     name = "newgame"
     music = "chrgen"
 
@@ -98,10 +102,11 @@ class NewGame(Screen):
         self.hero = 0                                         # `+0x208 := 0` (show routine `0x4335d9`)
         self.under, self.held = 0, False
         self.tips_win, self.tips_n, self.tips_hover, self.tips_down = None, 0, None, None
+        from engine.ui.orders import MainText
+        self.main = getattr(self, "main", None) or MainText.load(self.shell.fs)
+        self.tips_open_screen()
         if self.shell.settings.tips:                          # `0x43371e`: TipsMode on builds the window (`#tips8`, counter `+0x218` = 0)
-            from engine.ui.orders import MainText
             from .chargen import measure_font2, wrap_font2
-            self.main = getattr(self, "main", None) or MainText.load(self.shell.fs)
             self.town = getattr(self, "town", None) or decode_text(self.shell.fs.read("main/text/town.txt")).split("\r\n")
             self.tips_win = TipsWindow(TIPS_WINDOW, self.main, lambda t, w: wrap_font2(self.shell, t, w), lambda t: measure_font2(self.shell, t))
         self.blink_on, self.blink_ms = True, 0
@@ -113,6 +118,15 @@ class NewGame(Screen):
         ox, oy = self.origin
         x, y = x - ox, y - oy
         return int(self.mask[y, x]) if 0 <= x < 640 and 0 <= y < 480 else 0
+
+    def tooltip_text(self, pos):
+        ox, oy = self.origin
+        x, y = pos[0] - ox, pos[1] - oy
+        if self.under_tips_window(x, y):
+            return ""
+        nx, ny, nw, nh = NAME_RECT
+        line = NAME_TIP if nx <= x < nx + nw and ny <= y < ny + nh else TIP_LINES.get(self._at(*pos))
+        return self.main.line(line) if line is not None else ""
 
     def _select(self, v):
         """`0x434f15`: a level or hero is selected (move with the button held, or the press)."""
@@ -184,6 +198,7 @@ class NewGame(Screen):
         return False
 
     def event(self, ev):
+        self.tips_event(ev)
         if self._tips_event(ev):
             return None
         if isinstance(ev, Move):
@@ -227,6 +242,7 @@ class NewGame(Screen):
         self.blink_on, self.blink_ms = True, 0                # a typed key restarts the blink (`+0x70 := 1`)
 
     def update(self, dt_ms):
+        self.tips_update(dt_ms)
         self.anim_ms += dt_ms
         self.blink_ms += dt_ms
         if self.blink_ms > BLINK_MS:
@@ -325,4 +341,4 @@ class NewGame(Screen):
         ops += self.name_ops(ox, oy)
         if self.tips_win is not None:
             ops += self.tips_win.ops(self.tips_text(), self.tips_hover, self.tips_down if self.tips_down == self.tips_hover else None, ox, oy)
-        return Scene(ops)
+        return Scene(ops + self.tooltip_op())

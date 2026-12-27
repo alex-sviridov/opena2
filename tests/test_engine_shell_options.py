@@ -448,7 +448,7 @@ def test_the_town_scene_drives_the_tooltip_clock():
     from engine.shell.town import TownScene
     pg = tip_page("sound")
     pg.event(Move(*centre(pg, "sfx")))
-    town = SimpleNamespace(dialog=None, options=pg, state=SimpleNamespace(advance=lambda dt: None), _sounds=lambda: None)
+    town = SimpleNamespace(dialog=None, options=pg, state=SimpleNamespace(advance=lambda dt: None), _sounds=lambda: None, tips_update=lambda dt: None)
     TownScene.update(town, 500)
     assert tip_op(pg) is not None
 

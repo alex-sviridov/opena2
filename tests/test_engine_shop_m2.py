@@ -164,6 +164,7 @@ def test_only_items_with_modifiers_are_magic_and_sparkle():
 
 def _texts(cur):
     cur.main = types.SimpleNamespace(line=lambda n: "T%x" % n)         # no install behind the fixture: every main.txt line is its own number
+    cur.hint = False                                                  # without the tips window, which covers the two lower shelves
     return cur
 
 
@@ -186,6 +187,18 @@ def test_shelf_and_keeper_texts_per_town():
         ox, oy = cur.origin
         outside = [(ox + sx + r[0] + dx, oy + sy + r[1] + dy) for dx in (1, r[2] - 2) for dy in (1, r[3] - 2)]
         assert any(cur.tooltip_text(p) == cur.main.line(P.T_KEEPER) for p in outside)
+
+
+from engine.shell.shop import TIPS_RECT as SHOP_TIPS
+
+
+def test_the_tips_window_lies_over_the_shopkeeper_and_has_no_text():
+    sh, g, sounds = shop_shell(town=1)
+    cur = _texts(sh.current)
+    p = cur.point_of("shelf", 0)
+    assert P.rect_has(SHOP_TIPS, *cur._local(*p)) and cur.tooltip_text(p) != ""
+    cur.hint = True                                                                # a child of the shopkeeper panel (`0x4b8cee`): asked first, answers nothing
+    assert cur.tooltip_text(p) == "" and cur.tooltip_text(cur.point_of("stock_arrow", 1)) != ""
 
 
 def test_panel_texts_and_arrows_and_silent_buttons():
@@ -215,7 +228,6 @@ def test_item_cell_shows_the_item_text_and_empty_cell_none_and_nothing_while_car
 
 
 def test_hover_shows_the_box_after_half_a_second_and_a_move_hides_it(monkeypatch):
-    monkeypatch.setattr("engine.shell.shop.measure_font2", lambda shell, t: 7 * len(t))
     sh, g, sounds = shop_shell(town=1)
     cur = sh.current
     pos = cur.point_of("shelf", 0)
@@ -241,5 +253,5 @@ def test_real_item_tip_through_the_shop_against_the_install():
     lines = ii.decode_text(fs.read("main/text/main.txt")).split("\r\n")
     cur.main = types.SimpleNamespace(line=lambda i: lines[i])
     cur.assets, cur.state.table = a, a.items()
-    assert cur._item_tip(S.Item(0x1102, 1)) == "Bronze Dagger#Damage 3-4#Attack +10"
-    assert cur._item_tip(S.Item(0xE06, 1)) == "Scroll of Fire Arrow#Damage: 13-26#Range: 8"
+    assert cur.item_tip(S.Item(0x1102, 1)) == "Bronze Dagger#Damage 3-4#Attack +10"
+    assert cur.item_tip(S.Item(0xE06, 1)) == "Scroll of Fire Arrow#Damage: 13-26#Range: 8"
