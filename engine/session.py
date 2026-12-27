@@ -2,7 +2,10 @@
 
 A session directory holds `session.json` (map, seed, difficulty, the player's commands by tick), `final.json` (tick, result,
 world hash, why it ended) and `engine.log`.  The simulation is deterministic from the seed and the commands, so
-`replay_session` reproduces the run and its `World.dump_hash`.  No pygame here.
+`replay_session` reproduces the run and its `World.dump_hash`.  A mission resumed from a save also holds `start.sav` (the live world at the session
+start, RNG and tick included; the commands keep their absolute ticks) and `replay_session` starts from it; a headless run may take a hash mark every
+`MARK_EVERY` ticks (`session.json` `marks`) so `first_difference` can name the interval where a replay parts from the run.  Sessions without
+`start.sav` / `marks` (older ones) replay as before.  No pygame here.
 """
 
 import dataclasses
@@ -19,6 +22,8 @@ from engine.world import DEFAULT_DIFFICULTY, World
 
 FORMAT = 1
 FLUSH_SECONDS = 10.0
+MARK_EVERY = 1024                    # ticks between two hash marks (headless runs; a mark costs one `dump_hash`: 3-17 ms on the campaign maps)
+START_FILE = "start.sav"
 LOGGER = "engine"
 
 
@@ -102,12 +107,36 @@ def player_commands(log):
     return [(t, c) for t, c in log if not getattr(c, "ai", False)]
 
 
+def mark_system(marks, every=MARK_EVERY):
+    """A system for `Simulation.systems` (last in the list): after the step of every `every`-th tick append `[tick, world hash]` to `marks`.  The live run and
+    the replay use the same one, so the two lists compare mark by mark.  It only reads the world."""
+    def system(world, commands):
+        if world.tick % every == 0 and world.tick:
+            marks.append([world.tick, world.dump_hash()])
+    return system
+
+
+def first_difference(recorded, got, start, end):
+    """Where a replay parts from the recorded run, as text: the tick interval `(a, b]` of the first differing hash mark (a = the previous mark, or the
+    session's start tick); when every mark agrees (or none was taken) the stretch after the last one up to `end`."""
+    prev = start
+    for (t, h), (t2, h2) in zip(recorded, got):
+        if t != t2 or h != h2:
+            return "ticks %d-%d (the hash mark of tick %d differs)" % (prev, t, t)
+        prev = t
+    if len(recorded) != len(got):
+        return "ticks %d-%d (the run took %d marks, the replay %d)" % (prev, end, len(recorded), len(got))
+    return "ticks %d-%d (after the last agreeing mark)" % (prev, end)
+
+
 class Recorder:
     """Writes the session files.  `attach(sim)` once the simulation exists; `frame()` from the main loop flushes every
     `FLUSH_SECONDS`; `finish(reason)` writes everything (also after a crash)."""
 
-    def __init__(self, directory, map_arg, seed, difficulty, size=None, clock=time.monotonic):
+    def __init__(self, directory, map_arg, seed, difficulty, size=None, clock=time.monotonic, marks=False, resumed=False):
         self.dir = directory
+        self.resumed = resumed                          # a mission resumed from a save: `attach` stores the world as it is (`start.sav`)
+        self.marks = [] if marks else None              # [[tick, hash]]: taken after the step of every `MARK_EVERY`-th tick
         self.header = {"format": FORMAT, "map": str(map_arg), "seed": seed, "difficulty": difficulty,
                        "size": list(size) if size else None, "engine": git_id(),
                        "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
@@ -141,7 +170,18 @@ class Recorder:
         self.header["campaign"] = True
 
     def attach(self, sim):
+        """The simulation exists: a resumed mission's world is written as it is now (after the simulation's own setup, so a replay starts from the state
+        the first step sees; it holds the RNG state and the tick), the hash marks join the systems."""
         self.sim = sim
+        if self.resumed:
+            from engine import missionsave
+            with open(self.path(START_FILE), "wb") as f:
+                f.write(missionsave.world_to_save(sim.world).pack())
+            self.header["start"] = START_FILE
+            self.header["start_tick"] = sim.world.tick
+        if self.marks is not None:
+            self.header["marks_every"] = MARK_EVERY
+            sim.systems.append(mark_system(self.marks))
         self._write_commands()
 
     def frame(self, *_):
@@ -157,7 +197,8 @@ class Recorder:
 
     def _write_commands(self):
         log = player_commands(self.sim.log) if self.sim is not None else []
-        self._atomic("session.json", {**self.header, "commands": [[t, encode_command(c)] for t, c in log]})
+        self._atomic("session.json", {**self.header, **({"marks": self.marks} if self.marks is not None else {}),
+                                      "commands": [[t, encode_command(c)] for t, c in log]})
 
     def finish(self, reason, error=None):
         """Write session.json and final.json; `error` is a formatted traceback (goes to engine.log too)."""
@@ -168,6 +209,8 @@ class Recorder:
             from engine.sim import triggers
             w = self.sim.world
             final.update(tick=w.tick, result=triggers.result(w), hash=w.dump_hash())
+            if self.marks is not None:
+                final["marks"] = self.marks
             self._write_commands()
         self._atomic("final.json", final)
         self.stop_logging()
@@ -201,7 +244,12 @@ def replay_session(path, install=None, ticks=None, on_start=None, on_tick=None):
         with open(final_path, encoding="utf-8") as f:
             recorded = json.load(f)
     snap = os.path.join(s["dir"], "campaign.pkl")
-    if s.get("campaign") and os.path.exists(snap):                  # a campaign mission: the carried party and the campaign's variables (campaign.md)
+    if s.get("start"):                                              # a resumed mission: its world at the session start, tick and RNG as they were
+        from engine import missionsave
+        with open(os.path.join(s["dir"], s["start"]), "rb") as f:
+            loaded = missionsave.world_from_save(f.read(), install=install)
+        world, assets = loaded.world, loaded.assets
+    elif s.get("campaign") and os.path.exists(snap):                  # a campaign mission: the carried party and the campaign's variables (campaign.md)
         from engine.campaign import CampaignGame
         with open(snap, "rb") as f:
             game = CampaignGame.from_snapshot(f.read(), install)
@@ -209,9 +257,13 @@ def replay_session(path, install=None, ticks=None, on_start=None, on_tick=None):
     else:
         world, assets = build_game(s["map"], install, seed=s["seed"], difficulty=s["difficulty"], vision=True)
     sim = Simulation(world, triggers=True, vision=True, keep_sound_events=on_tick is not None)     # play runs with fog and the dump holds the fog bits
+    marks = [] if s.get("marks_every") else None
+    if marks is not None:
+        sim.systems.append(mark_system(marks, s["marks_every"]))
     if on_start is not None:
         on_start(world, assets, s)
-    n = ticks if ticks is not None else (recorded["tick"] if recorded and "tick" in recorded
-                                          else max((t for t, _ in s["commands"]), default=0) + 1)
+    start = world.tick
+    end = recorded["tick"] if recorded and "tick" in recorded else max((t for t, _ in s["commands"]), default=0) + 1       # an absolute tick
+    n = ticks if ticks is not None else max(0, end - start)                   # a resumed mission starts past tick 0
     replay(sim, s["commands"], n, on_tick)
-    return world, {"tick": world.tick, "result": triggers.result(world), "hash": world.dump_hash()}, recorded
+    return world, {"tick": world.tick, "result": triggers.result(world), "hash": world.dump_hash(), "marks": marks, "start": start}, recorded

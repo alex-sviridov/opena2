@@ -147,6 +147,7 @@ def run(a, parser, PlaySession, make_audio, audio_settings):
             ns.map, ns.difficulty, ns.seed = loaded.mission, loaded.world.difficulty, loaded.world.seed
             ns.hero_name = a.hero_name
             ns.prebuilt = (loaded.world, loaded.assets)
+            ns.resumed = True                               # the session keeps the world as it is (`start.sav`): a replay of a resumed mission starts from it
             ns.loaded_view = (loaded.client_state.view_x, loaded.client_state.view_y)
         elif camp is not None:                                # a campaign mission: the carried party, the campaign's variables (campaign.md)
             ns.map, ns.difficulty, ns.seed = str(params["mission"]), camp.difficulty, camp.seed

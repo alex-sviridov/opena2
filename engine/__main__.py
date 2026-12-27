@@ -359,6 +359,8 @@ def replay_cmd(a):
             return 2
         if recorded["hash"] != got["hash"] or recorded["tick"] != got["tick"]:
             print("MISMATCH: recorded tick %s hash %s" % (recorded["tick"], recorded["hash"]), file=sys.stderr)
+            if got["marks"] is not None:
+                print("first difference: " + session.first_difference(recorded.get("marks", []), got["marks"], got["start"], got["tick"]), file=sys.stderr)
             return 1
         print("verified")
     return 0
@@ -389,7 +391,7 @@ class PlaySession:
             if parser is None:
                 raise
             parser.error("session directory: %s" % e)
-        self.rec = session.Recorder(self.directory, a.map, a.seed, a.difficulty, a.size)
+        self.rec = session.Recorder(self.directory, a.map, a.seed, a.difficulty, a.size, resumed=getattr(a, "resumed", False))      # no hash marks in a window: one `dump_hash` is 3-17 ms
         self.rec.start_logging()
         if getattr(a, "campaign_snapshot", None) is not None:
             self.rec.save_campaign(a.campaign_snapshot)         # the campaign's state at the mission start: `replay` rebuilds the carried party from it
