@@ -84,6 +84,7 @@ class Bot:
         self.last_use = -999
         self.commit = {}                # (unit id, unit id) of a bring-two-others goal -> the id of the unit the party walks to now
         self.fighting = False           # a fight is on this decision: the units that are not in it wait for it (go together)
+        self.spell = {}                 # unit id -> the spell the bot commanded as its attack spell
         self.autos = {}                 # unit id -> the foe id its attack spell was chosen for (Ctrl+A sets it; None = no target yet)
         self.reserved = {}              # cell -> tick: a sack the party dropped to hand it to another hero; the loot rule leaves it
         self.engaged = {}               # foe id -> (tick, hit points) when the party began on it: a foe that loses nothing in FUTILE ticks cannot be reached
@@ -276,8 +277,9 @@ class Bot:
                 if score > 0 and (best is None or score > best[0]):
                     best = (score, n)
         self.autos[u.id] = foe.id if foe is not None else None
-        if best is None or u.auto_spell == best[1]:
+        if best is None or self.spell.get(u.id, u.auto_spell) == best[1]:     # the command toggles: never twice for one spell (the world shows it only after the step)
             return []
+        self.spell[u.id] = best[1]
         self.say(world, "fight", "unit %#x selects spell %d for its attacks" % (u.id, best[1]))
         return [C.SetAutoSpell(self.pid, u.id, best[1])]
 
