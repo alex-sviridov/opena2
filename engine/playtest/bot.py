@@ -51,6 +51,7 @@ ORDER_AGE = 24                  # ticks an order counts as running although the 
 POSITIONAL = ("reach_point", "reach_point_any", "reach_area", "reach_cell", "bring_unit", "carry_item_to")      # goal kinds that hold only while the party stays
 PATIENCE = 6                    # decisions in a row with the same goals unsupported before the run ends as stuck
 WEAK = 40                       # maximum HP below which a unit without a selected attack spell does not join a melee (the mage of the fresh party has 14)
+ROUTE_GAIN = 16                  # steps the route must shrink by to count as coming closer when the straight distance does not
 ROUTE_EVERY = 64                # ticks between two route plans of the progress measure
 HEAL_SPELL = 24                 # spelldefs.HEAL
 
@@ -74,6 +75,8 @@ class Bot:
         self.resting = None             # tick the rest began
         self.rest_off = 0               # no rest before this tick (the last one ran its time out)
         self.errand = (None, 0)         # (unit id, tick) of the carrier of the item goal the last decision worked on
+        self.best_route = 0             # the shortest route length seen
+        self.best_near = 0              # the closest straight-line approach to that cell
         self.best_cell = None           # the cell `best` was measured to
         self.best = None                # (distance, tick): the closest approach to the goal cell
         self.explore_to = None          # (cell, tick) of the walk the party was sent on
@@ -510,8 +513,9 @@ class Bot:
             if not units:
                 return out
         far = self.remaining(world, party, cell)
-        if self.best is None or far < self.best[0]:
-            self.best = (far, world.tick)
+        near = min(cheb(u.x, u.y, *cell) for u in party)
+        if self.best is None or far <= self.best_route - ROUTE_GAIN or near < self.best_near:      # closer in a straight line, or clearly closer by the route (a winding way)
+            self.best, self.best_near, self.best_route = (far, world.tick), near if self.best is None else min(near, self.best_near), far if self.best is None else min(far, self.best_route)
         elif world.tick - self.best[1] >= STALL and not foes:
             return self.rule_explore(world, party, free, cell)
         if self.explore_to is not None and world.tick - self.explore_to[1] < EXPLORE_MAX and any(self.busy(u) for u in units):
