@@ -17,8 +17,8 @@ Success:
 - a failure replays to the same tick with the same signature;
 - the user's own sessions, UI clicks included, replay the same way.
 
-Not a goal: fidelity to the original (look, sound, balance against the exe). Automation compares the engine with its own rules; the
-"VERIFY IN GAME" lists stay the user's. A bot that loses does not prove a mission unwinnable, and one that wins does not prove it feels right.
+Sections 3 to 7 compare the engine with its own rules. Fidelity to the original is a second stage with its own tool, section 8: the same
+scenario runs in both games and the states and pictures are compared. What it does not reach (sound, feel) stays on the user's "VERIFY IN GAME" lists. A bot that loses does not prove a mission unwinnable, and one that wins does not prove it feels right.
 
 ## 2. What exists and what is missing
 
@@ -166,20 +166,72 @@ python -m engine playtest --compare             against the saved baseline
 Tests in the normal suite: synthetic ones for each module, plus map 32 with the bot when the install is present. The long runs stay out of `pytest`.
 There is no CI: the game files cannot be uploaded, so the runs are local.
 
-## 8. Order of work
+## 8. The same scenario in the original game
+
+Feasibility is not proven: the original has not been run under automation yet. Step 0 below answers that before anything is built on it.
+
+### 8.1 The scenario file
+
+The part to get right now, since both games read it. A scenario is a **start save** (`game%d.sav`), a random seed, commands by server tick, and
+checkpoints (ticks at which to take the state and a picture). Constraints it puts on sections 4 and 5:
+
+- it starts from a save, never from an engine-only snapshot (`campaign.pkl` is unreadable to the exe);
+- units, items and structures are named by the ids the save holds, not by the engine's internal ones;
+- commands are stored as the engine's `Command` with a mapping to the exe's messages (`0x1b` defend, `0x24` use, `0x1f` cast...). One without a mapping
+  makes the scenario engine-only, and the runner says so;
+- any bot, monkey or user session can be exported as a scenario if it meets these rules.
+
+### 8.2 Driving the original
+
+A debugger or an injected helper attached to a private copy of the install; the files in `samples/` are not changed. It:
+
+1. fixes the seed. The exe seeds from the clock (`srand(timeGetTime())`, simulation.md 10);
+2. gives the client its own random stream. The exe's drawing code draws from the same `rand` as the rules, so the sequence depends on the frame
+   rate. A call made inside the server tick (`FUN_004f8521`) uses the seeded stream, any other call a second one;
+3. feeds each command into the server's queue at its tick. Mouse clicks stay a separate, smaller set, for the UI;
+4. at a checkpoint holds the tick, saves the picture and dumps the state.
+
+The first two change how the exe draws random numbers, not what it does with them.
+
+### 8.3 What is compared
+
+| Level | Compared | Needs | Finds |
+|---|---|---|---|
+| 1. Still pictures | menus, town, inn, shop, first frame of a mission | nothing but the start save | layout, fonts, colours |
+| 2. State by tick | positions, HP, mana, orders, items, script variables, count of random draws | 8.2 points 1 to 3 | **the first tick and the first field that differ** |
+| 3. Pictures in motion | frames at checkpoints while level 2 still agrees | all of 8.2 | animation, effects, draw order |
+
+Level 2 is worth the most. Pictures alone would be weak evidence: one different random draw changes a hit, and from then on every frame differs without
+saying why. The state names the tick and the unit, which leads to one routine in the exe. A picture is only judged while the states agree.
+
+Pictures: same size, cursor hidden or masked, a small tolerance for 16-bit colour, differences reported as regions with both crops and a heat map.
+They contain game art, so they stay in `out/`.
+
+A divergence is not always our bug: DECISIONs marked in the specs are expected ones. They go to an exception list with a link to the spec line.
+
+### 8.4 Where it runs
+
+The exe is a 32-bit Windows program using DirectDraw. The present sandbox has no Wine, no virtual display and no root to install them, so
+it needs either an image with 32-bit Wine and Xvfb, or the user's machine where the game already runs. The scenario runner on that side is one
+script that takes a folder of scenarios and returns a folder of states and pictures; the comparison is done here.
+
+## 9. Order of work
 
 Each step is useful alone and ends with a commit and a run.
 
+0. **Probe of the original** (throwaway): start the exe in the chosen place, load one of our saves, fix the seed, read a unit's position at a tick, take a
+   picture. The answer decides whether section 8 is built as written. Can run beside step 1; needs the environment of 8.4.
 1. **Sessions**: `start.sav`, hash marks. Small, fixes a present defect.
 2. **Runner, checks, report, monkey.** The first bugs should come from here, before any clever bot exists.
 3. **Goals and the bot**, map 32 first, then all 46 maps; the misses are sorted into bot weakness and engine bug.
 4. **Towns and the campaign**, four heroes, the baseline.
 5. **The input seam, UI recording and the bug mark.**
 6. **The UI run**, then `shrink.py`.
+7. **The original**: level 2 on short scenarios (a walk, one fight, one spell), then level 1, then level 3. If step 0 succeeds, this moves ahead of step 4.
 
-Steps 1 to 4 do not touch the play loop. Step 5 does, and it is measured with the existing loop benchmark before and after.
+Steps 1 to 4 fix the scenario rules of 8.1 from the start. They do not touch the play loop. Step 5 does, and it is measured with the existing loop benchmark before and after.
 
-## 9. Risks
+## 10. Risks
 
 - **The bot is weak.** Expected on escort missions (map 77 defeats the oracle too). `immortal` and the reason of the stop keep such a result from
   being read as an engine bug. Target after step 3: 30 of 46 maps won on `normal`, all but the known misses on `immortal`. These are guesses to be
@@ -187,4 +239,7 @@ Steps 1 to 4 do not touch the play loop. Step 5 does, and it is measured with th
 - **False alarms from checks.** Each new check runs over all maps before it counts as a failure.
 - **Fresh parties are too weak for late maps** when they are run alone. Maps are therefore started from the campaign snapshot of step 4 once it exists; until
   then late maps are judged on `immortal` only.
+- **The original diverges at once** for a reason we do not control (a clock read in the rules, uninitialised memory; some known quirks read the heap). Then
+  level 2 falls back to short scenarios with a fresh start each, and to comparing distributions over many seeds.
+- **Our saves are not yet proven in the exe** (save.md 10, list B). Step 0 is the first real test; until it passes, start saves are made by the original.
 - **UI playback drifts** if any code still reads the real clock. A boundary test forbids direct pygame event, pointer and clock reads outside `inputs.py`.
