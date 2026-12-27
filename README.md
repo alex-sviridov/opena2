@@ -57,7 +57,7 @@ Unattended: no prompt, no window; a hung or dead run is one failed row. Exit cod
 `playtest --rerun DIR` plays DIR's failures again with the same player and says per signature fixed / still / new.
 `--party fit` starts map N with the party of a player who came through the maps before it (a fresh party loses a late map in a minute and tells nothing about the map): the campaign chained in unlock
 order, the joined heroes and hired mercenaries, XP and gold as an **upper bound** (every hostile unit of the finished maps pays its experience and its expected loot gold; the oracle fights nothing),
-gear and spells bought in the open towns from the stock their shops generate by one price rule through the shop window's own model ([design 9](docs/superpowers/specs/2026-12-27-playtest-automation-design.md));
+gear and spells bought in the open towns from the stock their shops generate by one rule (two passes, the dearest slot winner, a fighter's weapon by damage) through the shop window's own model; the fitted heroes stay at about 160 HP (attributes never grow, [progression 3.1](docs/data/progression.md)) and any hero's death ends a mission, which is why `fit` normal wins 7 of 92 ([design 9](docs/superpowers/specs/2026-12-27-playtest-automation-design.md#9-the-fitted-party-step-4));
 the baseline's modes are `normal`, `immortal`, `fit`, `fit-immortal`; a session keeps the world as `start.sav` and replays without the party code.
 [docs/playtest-baseline.csv](docs/playtest-baseline.csv) (map, seed, mode, result, tick, hero deaths: numbers only) is what the bot reached; `--compare [FILE]` prints
 every run that was won before and is not now (`won-before / not-now`) and exits 1 for it, `--write-baseline [FILE]` updates the rows of the batch.
