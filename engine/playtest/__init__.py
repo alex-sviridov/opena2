@@ -17,8 +17,13 @@ def immortal_system(world, commands):
     if script is not None and not hasattr(script, "_guarded"):
         from engine.playtest import goals
         script._guarded = goals.protected(script)                   # not part of `Script.dump`: only a cache of this run
-    for u in list(world.units.values()) + (script._guarded if script is not None else []):
-        if (u.owner == 1 or script is not None and u in script._guarded) and u.hp > 0:
+    for u in world.units.values():
+        if u.owner == 1 and u.hp > 0:
+            if u.hp_max < IMMORTAL_HP:
+                u.hp_max = IMMORTAL_HP
+            u.hp = u.hp_max
+    for u in script._guarded if script is not None else ():
+        if u.owner != 1 and u.hp > 0:
             if u.hp_max < IMMORTAL_HP:
                 u.hp_max = IMMORTAL_HP
             u.hp = u.hp_max

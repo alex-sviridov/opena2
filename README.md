@@ -36,18 +36,26 @@ Controls and what is built: [docs/prototype.md](docs/prototype.md).
 ## Automated playtests
 
 ```sh
-.venv/bin/python -m engine playtest --monkey --immortal --seeds 4 --ticks 30000     # all campaign maps
-.venv/bin/python -m engine playtest --monkey --maps 32,50 --seeds 8 --jobs 4 --out out/pt
+.venv/bin/python -m engine playtest --immortal --seeds 2 --ticks 30000               # the bot, all campaign maps, the party cannot die
+.venv/bin/python -m engine playtest --maps 32 --seeds 6                               # the bot on map 32, as a player (it can lose)
+.venv/bin/python -m engine playtest --monkey --immortal --seeds 4 --ticks 30000     # the monkey, all campaign maps
+.venv/bin/python -m engine playtest --immortal --seeds 2 --ticks 30000 --compare      # ... and what the baseline has won must be won now
 ```
 
-Plays the maps by commands alone (fog, AI and script on, as `play`): `--monkey` sends seeded random valid commands of every class but the cheat commands,
-`--immortal` refills the party to full HP every tick (separates a lost fight from an impossible mission), runs go in `--jobs` processes with a `--timeout`.
+Plays the maps by commands alone (fog, AI and script on, as `play`). Without `--monkey` the **bot** plays: it reads the goal from the script (the backward search the
+objective run uses, `engine/playtest/goals.py`), sees foes only through the fog and gives orders only (heal, fight, loot, go to the goal together, explore); a goal kind
+it has no orders for ends the run as `stuck` and names the check. `--monkey` sends seeded random valid commands of every class but the cheat commands. `--immortal`
+gives the party (and the units a defeat trigger watches) a pool of 20,000 HP refilled every step: it separates a lost fight from an impossible mission. Runs go in `--jobs`
+processes with a `--timeout`.
 Output in `out/playtest/<time>/`: `table.txt` (won / lost / stuck / crash / broken per map, equal failures as one line with a count), `results.csv` and a session
 per failure (`sessions/<map>-<seed>/`), which `python -m engine replay DIR --verify` reproduces and names the first differing interval of when it does not.
 Unattended: no prompt, no window; a hung or dead run is one failed row. Exit code 0 = no failure, 1 = failures (not on [docs/playtest-known.md](docs/playtest-known.md)),
-2 = the runner could not run. `results.json` (per run: result, signature, session, the one-line `replay ... --until TICK`; failures grouped by signature) is written after every run.
+2 = the runner could not run. A `lost` or `stuck` run of the bot is a measurement; only crash / broken / hang, and `stuck` under `--immortal`, are failures.
+`results.json` (per run: result, signature, session, the one-line `replay ... --until TICK`; failures grouped by signature) is written after every run.
 `playtest --rerun DIR` plays DIR's failures again with the same player and says per signature fixed / still / new.
-The bot that plays for the goal is step 2 of [the design](docs/superpowers/specs/2026-12-27-playtest-automation-design.md).
+[docs/playtest-baseline.csv](docs/playtest-baseline.csv) (map, seed, mode, result, tick, hero deaths: numbers only) is what the bot reached; `--compare [FILE]` prints
+every run that was won before and is not now (`won-before / not-now`) and exits 1 for it, `--write-baseline [FILE]` updates the rows of the batch.
+[Design](docs/superpowers/specs/2026-12-27-playtest-automation-design.md); the loop of a fixer: design 6.
 
 ## Quirks kept from the original
 

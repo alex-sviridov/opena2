@@ -18,6 +18,12 @@ GOLD_MAX = 0x7FFFFFFF                           # the exe's gold is a signed 32-
 # two units on one cell (the exe tests for a blocker only when planning, README "Quirks kept", simulation 11.4b) and a unit that lost the first-come race for a
 # cell and stands without an occupant slot or stamp (simulation 7.4), so "occupancy agrees with positions" is the cell index of `World.check_consistency`.
 QUIRKS = {}
+# A unit that was teleported (the Teleport spell, a Teleport cell record, instant 27) keeps its dynamic hop list: `FUN_0055a96c` moves it and stands it (`FUN_0056dba1`), nothing there
+# clears the list at `+0x1e4`, and `FUN_00555c7e` (CONFIRMED asm 0x555c85-0x555cd1) reads the head cell without an adjacency test: it stamps that cell (`FUN_0055be86`), turns to it and
+# walks one cell in the facing direction.  So after a teleport the first step records a target cell far from its start, which `World.check_consistency` reports as "step ... is not one
+# cell".  The engine does what the exe does (simulation.md 11.2c); the check excepts a unit that jumped more than JUMP cells between two checks until its step has ended.
+JUMP = 3
+STEP_FINDING = re.compile(r"unit (0x[0-9a-f]+): step .* is not one cell")
 
 
 class LogCapture(logging.Handler):
@@ -75,6 +81,8 @@ class Checks:
         self._kills = self._kill_count(world)
         self._explored = self._explored_count(world)
         self.goals = 0
+        self._cells = {}                    # unit id -> its cell at the last check
+        self._jumped = set()                # ids of the units teleported since their last step ended
 
     # --- progress and stuck ------------------------------------------------------------------------------------------------------------------------
 
@@ -105,8 +113,19 @@ class Checks:
 
     # --- invariants --------------------------------------------------------------------------------------------------------------------------------
 
+    def _jumps(self, world):
+        """Teleports show as a jump of more than `JUMP` cells between two checks (a walker does not cover them in 16 ticks)."""
+        for u in world.units.values():
+            was = self._cells.get(u.id)
+            if was is not None and max(abs(u.x - was[0]), abs(u.y - was[1])) > JUMP:
+                self._jumped.add(u.id)
+            if u.mover.step_target is None and (u.x, u.y) == was:
+                self._jumped.discard(u.id)
+            self._cells[u.id] = (u.x, u.y)
+
     def run(self, world):
         self.progress()
+        self._jumps(world)
         out = []
         for name, detail in self.findings(world):
             if name not in self.reported and name not in QUIRKS:
@@ -129,6 +148,9 @@ class Checks:
             if p.money < 0:
                 yield "bounds: money negative", "player %d money %d" % (p.id, p.money)
         for problem in w.check_consistency():
+            m = STEP_FINDING.match(problem)
+            if m and int(m.group(1), 16) in self._jumped:
+                continue                                                    # QUIRK above: the stale hop list of a teleported unit
             yield "consistency: " + plain(problem), problem
         seen = {}
         for it, where in item_owners(w):

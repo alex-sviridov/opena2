@@ -21,7 +21,7 @@ from allods2 import vision as V
 from allods2.formats.itemdefs import SPECIAL
 from engine.playtest import goals as G
 from engine.sim import commands as C
-from engine.sim import gear, spells, triggers as T
+from engine.sim import combat, gear, spells, triggers as T
 from engine.world import DEAD
 
 PERIOD = 8                      # ticks between two decisions (the monkey acts every 8 ticks too)
@@ -35,6 +35,8 @@ NEAR = 8                        # cells: a foe this near a fleeing unit counts
 LOOT = 16                       # cells: sacks this near a hero are picked up when quiet
 QUIET = 20                      # cells: no foe in sight within this distance of the party = quiet
 STALL = 192                     # ticks without a closer approach to the goal before the party explores
+EXPLORE_BOX = 10                # cells: the box round a border cell in which the unexplored cells are counted
+EXPLORE_GAIN = 10               # unexplored cells in it that count as one cell of distance
 EXPLORE_MAX = 480               # ticks one exploring walk may take
 TRIES = 3                       # orders for one sack before it is left
 FUTILE = 192                    # ticks on one foe without taking a point off it: it is left alone for IGNORE ticks
@@ -66,6 +68,8 @@ class Bot:
         self.explore_to = None          # (cell, tick) of the walk the party was sent on
         self.visited = set()            # explore targets already given
         self.last_use = -999
+        self.autos = set()              # units whose attack spell the bot selected (Ctrl+A): done once, the command toggles
+        self.reserved = {}              # cell -> tick: a sack the party dropped to hand it to another hero; the loot rule leaves it
         self.engaged = {}               # foe id -> (tick, hit points) when the party began on it: a foe that loses nothing in FUTILE ticks cannot be reached
         self.ignore = {}                # foe id -> tick until which it is left alone
         self.unsupported = ("", 0)      # the goals the bot has no orders for, and for how many decisions in a row
@@ -206,9 +210,13 @@ class Bot:
                 self.engaged.pop(f.id)
                 self.say(world, "fight", "foe %#x cannot be hurt: left alone" % f.id)
                 foes = [x for x in foes if x is not f]
-        mine = {}
+        mine, out = {}, []
         for u in sorted(free.values(), key=lambda u: u.id):
             near = [f for f in foes if cheb(f.x, f.y, u.x, u.y) <= FIGHT]
+            if not near:
+                continue
+            out += self.select_spell(world, u)
+            near = [f for f in near if combat.can_order_attack(world, u, f)]       # the attack matrix: a walker cannot hit a flyer (combat.md 2.2); a mage with its spell selected can
             if not near:
                 continue
             free.pop(u.id)
@@ -217,12 +225,28 @@ class Bot:
             f = min(near, key=lambda f: (cheb(f.x, f.y, u.x, u.y) - 3 * (targeted.get(f.id, 0) > 0), cheb(f.x, f.y, *centre), f.id))
             mine.setdefault(f.id, []).append(u.id)
             targeted[f.id] = targeted.get(f.id, 0) + 1
-        out = []
         for tid, ids in sorted(mine.items()):
             out.append(C.AttackUnit(self.pid, tuple(ids), tid))
             self.give(world, [world.units[i] for i in ids], ("attack", tid))
             self.say(world, "fight", "units %s attack %#x" % (",".join("%#x" % i for i in ids), tid))
         return out
+
+    def select_spell(self, world, u):
+        """Ctrl+A for a mage once: its attacks then are casts of the best damage spell it knows (`SetAutoSpell`; the attack range becomes the spell's while it has the mana)."""
+        if u.id in self.autos or not u.human or u.mana_max <= 0 or world.spell_table is None:
+            return []
+        known, best = spells.known_mask(u), None
+        for n in range(1, 30):
+            sp = world.spell_table.get(n) if known >> n & 1 else None
+            if sp is not None and sp.targets_unit and sp.has_damage and sp.mana_cost * 6 <= u.mana_max:
+                score = sp.damage_min + sp.damage_max
+                if best is None or score > best[0]:
+                    best = (score, n)
+        self.autos.add(u.id)
+        if best is None or u.auto_spell == best[1]:
+            return []
+        self.say(world, "fight", "unit %#x selects spell %d for its attacks" % (u.id, best[1]))
+        return [C.SetAutoSpell(self.pid, u.id, best[1])]
 
     # --- 3. loot ----------------------------------------------------------------------------------------------------------------------------------
 
@@ -234,7 +258,7 @@ class Bot:
             if self.recent(world, u, ("loot",)):
                 continue
             piles = [p for p in world.items.values() if self.tries.get(p.id, 0) < TRIES and cheb(p.x, p.y, u.x, u.y) <= LOOT and (p.gold or p.codes)
-                     and self.explored(world, p.x, p.y)]
+                     and self.explored(world, p.x, p.y) and self.reserved.get((p.x, p.y), 0) <= world.tick]
             if piles:
                 p = min(piles, key=lambda p: (cheb(p.x, p.y, u.x, u.y), p.id))
                 self.tries[p.id] = self.tries.get(p.id, 0) + 1
@@ -304,6 +328,9 @@ class Bot:
         c = g.check
         if c.unit.id not in {u.id for u in party}:
             return {"unsupported": "the item is for a unit the player does not command"}
+        for giver in party:                                      # a hero of the party has it: drop it and let the unit that needs it pick it up (map 72: the rune is for Dina)
+            if giver.id != c.unit.id and giver.human and c.item in [k & 0xFFFF for k in giver.carried]:
+                return {"cell": (giver.x, giver.y), "ok": 1, "transfer": (giver, c.unit, c.item), "who": c.unit}
         for p in world.items.values():
             if c.item in [code & 0xFFFF for code in p.codes] and self.explored(world, p.x, p.y):
                 return {"cell": (p.x, p.y), "pickup": (p.x, p.y), "carrier": c.unit}
@@ -369,7 +396,9 @@ class Bot:
             seen = [m for m in targets if self.seen(world, m)]
             if seen:
                 m = seen[0]
-                idle = [u for u in units if not (u.mode_attack and u.target == m.id or self.recent(world, u, ("attack", m.id)))]
+                for u in units:
+                    out += self.select_spell(world, u)
+                idle = [u for u in units if combat.can_order_attack(world, u, m) and not (u.mode_attack and u.target == m.id or self.recent(world, u, ("attack", m.id)))]
                 if idle:
                     out.append(C.AttackUnit(self.pid, tuple(u.id for u in idle), m.id))
                     self.give(world, idle, ("attack", m.id))
@@ -391,6 +420,8 @@ class Bot:
                     self.say(world, "goal", "unit %#x casts spell %d on %#x" % (h.id, spell, tgt.id))
                     units = [u for u in units if u.id != h.id]
                     break
+        if "transfer" in p:
+            return self.transfer(world, free, units, *p["transfer"])
         hero = p.get("carrier") or next((u for u in units if u.human), None)
         if "pickup" in p and hero is not None and hero.id in free and not self.busy(hero) and world.items_at(*cell) and self.tries.get(cell, 0) < TRIES:
             self.tries[cell] = self.tries.get(cell, 0) + 1
@@ -423,6 +454,32 @@ class Bot:
             free.pop(u.id)
         return out
 
+    def transfer(self, world, free, units, giver, taker, code):
+        """An item from the pack of one hero into the pack of another, by the commands a player has: the giver drops it on its cell, the taker walks there and picks the sack up."""
+        pile = next((p for p in world.items.values() if code in [k & 0xFFFF for k in p.codes] and cheb(p.x, p.y, giver.x, giver.y) <= 2), None)
+        if pile is not None:
+            if taker.id in free and not self.busy(taker) and not self.recent(world, taker, ("take", pile.id)):
+                free.pop(taker.id)
+                self.give(world, [taker], ("take", pile.id))
+                self.say(world, "goal", "unit %#x takes the dropped item at (%d, %d)" % (taker.id, pile.x, pile.y))
+                return [C.PickUp(self.pid, (taker.id,), (pile.x, pile.y))]
+            return []
+        if cheb(giver.x, giver.y, taker.x, taker.y) > 3:
+            if taker.id in free and not self.recent(world, taker, ("move", (giver.x, giver.y))):
+                free.pop(taker.id)
+                self.give(world, [taker], ("move", (giver.x, giver.y)))
+                self.say(world, "goal", "unit %#x walks to %#x to take an item" % (taker.id, giver.id))
+                return [C.MoveUnits(self.pid, (taker.id,), (giver.x, giver.y))]
+            return []
+        i = next((i for i, it in enumerate(giver.pack) if it.code & 0xFFFF == code), None)
+        if i is None or giver.id not in free or self.recent(world, giver, ("drop", code)):
+            return []
+        free.pop(giver.id)
+        self.give(world, [giver], ("drop", code))
+        self.reserved[(giver.x, giver.y)] = world.tick + 400
+        self.say(world, "goal", "unit %#x drops pack %d" % (giver.id, i))
+        return [C.MoveItem(self.pid, giver.id, gear.KIND_PACK, gear.KIND_GROUND, i, giver.x | giver.y << 8, 1)]
+
     # --- 5. explore -------------------------------------------------------------------------------------------------------------------------------
 
     def rule_explore(self, world, party, free, toward):
@@ -442,6 +499,10 @@ class Bot:
             return []
         cx, cy = sum(u.x for u in units) // len(units), sum(u.y for u in units) // len(units)
         cost = np.maximum(np.abs(xs - cx), np.abs(ys - cy)).astype(np.int64)
+        sums = np.pad((~known & walk).astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0)))        # a frontier next to a large unexplored stretch is worth a longer walk
+        h, w = known.shape
+        y0, y1, x0, x1 = np.maximum(ys - EXPLORE_BOX, 0), np.minimum(ys + EXPLORE_BOX + 1, h), np.maximum(xs - EXPLORE_BOX, 0), np.minimum(xs + EXPLORE_BOX + 1, w)
+        cost = cost - (sums[y1, x1] - sums[y0, x1] - sums[y1, x0] + sums[y0, x0]) // EXPLORE_GAIN
         if toward is not None:
             cost = cost + np.maximum(np.abs(xs - toward[0]), np.abs(ys - toward[1]))
         cell = None

@@ -48,6 +48,23 @@ def test_a_sound_world_has_no_findings_and_each_broken_rule_names_itself_once():
     assert any(n.startswith("consistency") or n.startswith("bounds: unit outside") for n, _ in c.run(w))
 
 
+def test_a_teleported_unit_with_a_stale_hop_list_is_the_exes_quirk_not_a_finding():
+    """Map 103, a computer mage: a Teleport leaves the dynamic list, the next step stamps the old head cell (`FUN_00555c7e`, no adjacency test): the engine does the same, so the
+    check excepts a unit that jumped between two checks; a step that is not one cell without a jump is still a finding."""
+    w = world()
+    a = unit(w, 1, 10, 10)
+    c = K.Checks(w)
+    assert c.run(w) == []
+    from engine.sim import effects
+    assert effects.teleport(w, a, 20, 10)                      # the Teleport spell's own routine: 10 cells away between two checks
+    m = a.mover
+    m.step_from, m.step_target, m.step_ticks = (20, 10), (15, 10), 14
+    assert [n for n, _ in c.run(w) if n.startswith("consistency: unit #: step")] == []
+    b = unit(w, 2, 30, 30)
+    b.mover.step_from, b.mover.step_target, b.mover.step_ticks = (30, 30), (35, 30), 14
+    assert [n for n, _ in c.run(w) if n.startswith("consistency: unit #: step")] == ["consistency: unit #: step (#, #) -> (#, #) is not one cell"]
+
+
 def test_an_item_object_in_two_hands_is_found():
     w = world()
     a, b = unit(w, 1, 10, 10, human=True), unit(w, 2, 12, 12, human=True)
