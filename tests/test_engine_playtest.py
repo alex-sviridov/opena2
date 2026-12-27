@@ -4,7 +4,6 @@ Synthetic worlds always run; one short monkey run on map 32 needs the install.""
 import json
 
 import numpy as np
-import pytest
 
 from allods2.formats import saves
 from engine import session

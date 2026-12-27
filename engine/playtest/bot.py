@@ -44,6 +44,7 @@ IGNORE = 1600
 ORDER_AGE = 24                  # ticks an order counts as running although the unit does not show it yet
 POSITIONAL = ("reach_point", "reach_point_any", "reach_area", "reach_cell", "bring_unit", "carry_item_to")      # goal kinds that hold only while the party stays
 PATIENCE = 6                    # decisions in a row with the same goals unsupported before the run ends as stuck
+WEAK = 40                       # maximum HP below which a unit without a selected attack spell does not join a melee (the mage of the fresh party has 14)
 HEAL_SPELL = 24                 # spelldefs.HEAL
 
 
@@ -69,6 +70,7 @@ class Bot:
         self.visited = set()            # explore targets already given
         self.last_use = -999
         self.commit = {}                # (unit id, unit id) of a bring-two-others goal -> the id of the unit the party walks to now
+        self.fighting = False           # a fight is on this decision: the units that are not in it wait for it (go together)
         self.autos = set()              # units whose attack spell the bot selected (Ctrl+A): done once, the command toggles
         self.reserved = {}              # cell -> tick: a sack the party dropped to hand it to another hero; the loot rule leaves it
         self.engaged = {}               # foe id -> (tick, hit points) when the party began on it: a foe that loses nothing in FUTILE ticks cannot be reached
@@ -132,6 +134,7 @@ class Bot:
             self.home = (party[0].x, party[0].y)
         free = {u.id: u for u in party}
         foes = self.foes(world)
+        self.fighting = False
         out = []
         for rule in (self.rule_heal, self.rule_fight, self.rule_loot, self.rule_goal):
             out += rule(world, party, free, foes)
@@ -219,6 +222,10 @@ class Bot:
             out += self.select_spell(world, u)
             near = [f for f in near if combat.can_order_attack(world, u, f)]       # the attack matrix: a walker cannot hit a flyer (combat.md 2.2); a mage with its spell selected can
             if not near:
+                continue
+            self.fighting = True
+            if u.hp_max < WEAK and u.auto_spell == 0:                               # a frail unit without a ranged attack stays out of the melee
+                free.pop(u.id)
                 continue
             free.pop(u.id)
             if any(f.id == u.target and u.mode_attack or self.recent(world, u, ("attack", f.id)) for f in near):
@@ -348,6 +355,9 @@ class Bot:
 
     def rule_goal(self, world, party, free, foes):
         script = world.script
+        if self.fighting and free:                               # the others fight: the party waits for them instead of walking on alone
+            free.clear()
+            return []
         if script is None:
             return self.rule_explore(world, party, free, None)
         t, goals, _ = G.next_goals(world, script)
