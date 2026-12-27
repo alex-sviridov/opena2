@@ -6,7 +6,7 @@ the world every `checks.EVERY` ticks, forks it through save / load now and then,
 
 import csv
 import dataclasses
-import logging
+import json
 import multiprocessing
 import os
 import shutil
@@ -24,6 +24,7 @@ DEFAULT_TICKS = 20000
 DEFAULT_TIMEOUT = 900.0
 FORK_EVERY = 4096
 FORK_TICKS = 64
+UNTIL_BEFORE = 32                                                            # ticks before the first finding the printed replay stops at
 
 
 @dataclasses.dataclass
@@ -36,6 +37,20 @@ class Result:
     findings: list = dataclasses.field(default_factory=list)       # [(name, detail, tick)]
     session: str = ""
     replay: str = ""                                               # what `--verify` of the kept session said
+    player: str = "monkey"
+    immortal: bool = False
+
+    @property
+    def signature(self):
+        """The first finding's name, "" for a run without one: stable across edits (exception type + file + function, or check name)."""
+        return self.findings[0][0] if self.findings else (self.outcome if self.outcome in ("stuck", "hang", "crash") else "")
+
+    @property
+    def replay_command(self):
+        """One command that replays the kept session up to shortly before the first finding, to look at the state (`replay --until`)."""
+        if not self.session or not self.findings:
+            return ""
+        return "python -m engine replay %s --until %d" % (self.session, max(0, self.findings[0][2] - UNTIL_BEFORE))
 
 
 def make_sim(world, immortal=False):
@@ -56,7 +71,7 @@ def make_player(kind, seed):
 def run_one(name, seed, ticks=DEFAULT_TICKS, player="monkey", immortal=False, out=None, install=None, fork_every=FORK_EVERY, keep=False):
     """Play one map; returns a `Result`.  `out`: the directory the session of a failed run is kept in (`<map>-<seed>`); None = no session files kept."""
     t0 = time.perf_counter()
-    res = Result(str(name), seed)
+    res = Result(str(name), seed, player=player, immortal=immortal)
     directory = os.path.join(out, "%s-%d" % (name, seed)) if out else None
     rec = None
     try:
@@ -99,7 +114,7 @@ def run_one(name, seed, ticks=DEFAULT_TICKS, player="monkey", immortal=False, ou
                         res.findings.append((n, d, world.tick))
                     while logs.records:
                         r = logs.records.pop(0)
-                        res.findings.append(("log: " + r.getMessage().splitlines()[0][:80], r.getMessage()[:300], world.tick))
+                        res.findings.append(("log: " + K.plain(r.getMessage()), r.getMessage()[:300], world.tick))
                     if rec is not None:
                         rec.frame()
                     if fork is None and fork_every and world.tick % fork_every == 0 and world.tick:
@@ -159,7 +174,7 @@ def _child(conn, args):
     try:
         conn.send(run_one(*args[0], **args[1]))
     except BaseException as e:                     # never leave the parent waiting
-        conn.send(Result(str(args[0][0]), args[0][1], "crash", findings=[(K.crash_key(e), str(e), 0)]))
+        conn.send(Result(str(args[0][0]), args[0][1], "crash", findings=[(K.crash_key(e), str(e), 0)], player=args[1].get("player", "monkey")))
     conn.close()
 
 
@@ -224,6 +239,8 @@ def table(results):
             r, d, t = items[0]
             lines.append("%4d x %s" % (len(items), n))
             lines.append("       first: map %s seed %d tick %d: %s%s" % (r.map, r.seed, t, d[:160], "  [%s]" % r.session if r.session else ""))
+            if r.replay_command:
+                lines.append("       look:  " + r.replay_command)
     stuck = [r for r in results if r.outcome in ("stuck", "hang") and r.session]
     if stuck:
         lines += ["", "%d stuck / hang runs kept (sessions/<map>-<seed>); the first ones:" % len(stuck)] + ["  map %s seed %d tick %d  %s" % (r.map, r.seed, r.tick, r.session) for r in stuck[:8]]
@@ -236,3 +253,89 @@ def write_csv(path, results):
         w.writerow(["map", "seed", "outcome", "tick", "seconds", "findings", "session", "replay"])
         for r in results:
             w.writerow([r.map, r.seed, r.outcome, r.tick, "%.1f" % r.seconds, "; ".join(sorted({n for n, _, _ in r.findings})), r.session, r.replay])
+
+
+# --- the loop: failures, known ones, results.json, --rerun ---------------------------------------------------------------------------------------------
+
+KNOWN_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "docs", "playtest-known.md")
+
+
+def is_failure(r):
+    """crash, broken and hang are failures; `stuck` only for a player that has a goal (the monkey has none: it wanders, a stuck monkey says nothing about the engine)."""
+    return r.outcome in ("crash", "broken", "hang") or (r.outcome == "stuck" and r.player != "monkey")
+
+
+def load_known(path=KNOWN_FILE):
+    """`docs/playtest-known.md`: table rows `| signature | maps | reason | spec |`; maps = `*` or a comma list.  Returns [(signature, set of maps or None)]."""
+    out = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                cells = [c.strip() for c in line.strip().strip("|").split("|")]
+                if line.startswith("|") and len(cells) >= 3 and cells[0] and not set(cells[0]) <= set("-: ") and cells[0].lower() != "signature":
+                    out.append((cells[0].strip("`"), None if cells[1] in ("*", "") else {m.strip() for m in cells[1].split(",")}))
+    except OSError:
+        pass
+    return out
+
+
+def is_known(sig, map_name, known):
+    return any(k == sig and (maps is None or map_name in maps) for k, maps in known)
+
+
+def results_dict(meta, results, known=None):
+    """The `results.json` content: the batch settings, one entry per finished run, the failures grouped by signature."""
+    known = load_known() if known is None else known
+    runs = []
+    groups = defaultdict(list)
+    for r in results:
+        sig = r.signature
+        runs.append({"map": r.map, "seed": r.seed, "player": r.player, "immortal": r.immortal, "result": r.outcome, "tick": r.tick, "seconds": round(r.seconds, 1),
+                     "failure": is_failure(r), "signature": sig, "known": bool(sig) and is_known(sig, r.map, known), "session": r.session, "replay_command": r.replay_command,
+                     "replay_verify": r.replay, "detail": r.findings[0][1] if r.findings else "", "tick_of_finding": r.findings[0][2] if r.findings else None,
+                     "signatures": sorted({n for n, _, _ in r.findings})})
+        if is_failure(r) and sig:
+            groups[sig].append("%s:%d" % (r.map, r.seed))
+    return {"meta": meta, "runs": runs,
+            "failures": [{"signature": sig, "count": len(v), "known": is_known(sig, v[0].split(":")[0], known), "runs": v} for sig, v in sorted(groups.items(), key=lambda kv: -len(kv[1]))]}
+
+
+def write_results(path, meta, results):
+    """Atomic: an interrupted batch keeps what finished."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(results_dict(meta, results), f, indent=1)
+    os.replace(tmp, path)
+
+
+def exit_code(results, known=None):
+    """1 when a failure that is not on the known list was found, else 0."""
+    known = load_known() if known is None else known
+    return 1 if any(is_failure(r) and not is_known(r.signature, r.map, known) for r in results) else 0
+
+
+def rerun_plan(directory):
+    """(meta, [(map, seed)], {signature: [run keys]}) of the failures of the batch in `directory`."""
+    with open(os.path.join(directory, "results.json"), encoding="utf-8") as f:
+        d = json.load(f)
+    fails = [r for r in d["runs"] if r["failure"]]
+    sigs = defaultdict(list)
+    for r in fails:
+        sigs[r["signature"]].append("%s:%d" % (r["map"], r["seed"]))
+    return d["meta"], [(r["map"], r["seed"]) for r in fails], dict(sigs)
+
+
+def rerun_report(old_sigs, results):
+    """Per signature: fixed (no failure of it any more), still there, or new (not in the batch before).  Lines of text."""
+    now = defaultdict(list)
+    for r in results:
+        if is_failure(r):
+            for n in {n for n, _, _ in r.findings} or {r.outcome}:
+                now[n].append("%s:%d" % (r.map, r.seed))
+    lines = []
+    for sig, runs in old_sigs.items():
+        lines.append("%-8s %s  (%s)" % ("still" if sig in now else "fixed", sig, ", ".join(runs[:6])))
+    for sig, runs in now.items():
+        if sig not in old_sigs:
+            lines.append("%-8s %s  (%s)" % ("new", sig, ", ".join(runs[:6])))
+    return lines

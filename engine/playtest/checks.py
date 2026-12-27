@@ -5,6 +5,7 @@ Every check comes from a rule of the specs in docs/engine/; when one fires on a 
 
 import logging
 import os
+import re
 import traceback
 
 from engine.playtest import TICKS_PER_SECOND
@@ -13,7 +14,9 @@ STUCK_TICKS = 3 * 60 * TICKS_PER_SECOND         # "no goal, kill or new cell for
 EVERY = 16                                      # ticks between two runs of the cheap checks
 GOLD_MAX = 0x7FFFFFFF                           # the exe's gold is a signed 32-bit word
 
-# documented quirks the checks except (name -> why); filled while the monkey finds them
+# Documented quirks the checks except (name -> why).  None of the findings of the monkey runs needed an exception so far; what is not checked on purpose:
+# two units on one cell (the exe tests for a blocker only when planning, README "Quirks kept", simulation 11.4b) and a unit that lost the first-come race for a
+# cell and stands without an occupant slot or stamp (simulation 7.4), so "occupancy agrees with positions" is the cell index of `World.check_consistency`.
 QUIRKS = {}
 
 
@@ -37,12 +40,18 @@ class LogCapture(logging.Handler):
 
 
 def crash_key(exc):
-    """`ExceptionType at file:line in function`: the innermost frame inside the repo (else the innermost), so equal crashes of different runs are one line."""
+    """The signature of an exception: `ExceptionType at file in function` of the innermost frame inside the repo (else the innermost); no line number, so it
+    survives unrelated edits and equal crashes of different runs are one line."""
     tb = traceback.extract_tb(exc.__traceback__)
     here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) + os.sep
     own = [f for f in tb if f.filename.startswith(here) and os.sep + ".venv" + os.sep not in f.filename] or list(tb)
     f = own[-1] if own else None
-    return "%s at %s:%d in %s" % (type(exc).__name__, os.path.relpath(f.filename, here) if f else "?", f.lineno if f else 0, f.name if f else "?")
+    return "%s at %s in %s" % (type(exc).__name__, os.path.relpath(f.filename, here) if f else "?", f.name if f else "?")
+
+
+def plain(text):
+    """A message without its ids, numbers and cells: the stable part of a signature."""
+    return re.sub(r"0x[0-9a-fA-F]+|\d+", "#", text.splitlines()[0] if text else "")[:80]
 
 
 def item_owners(world):
@@ -120,7 +129,7 @@ class Checks:
             if p.money < 0:
                 yield "bounds: money negative", "player %d money %d" % (p.id, p.money)
         for problem in w.check_consistency():
-            yield "consistency: " + _shape(problem), problem
+            yield "consistency: " + plain(problem), problem
         seen = {}
         for it, where in item_owners(w):
             if id(it) in seen:
@@ -133,11 +142,6 @@ class Checks:
                 yield "items: pile outside the map", "pile %#x at (%d, %d)" % (pile.id, pile.x, pile.y)
             if pile.mods and len(pile.mods) != len(pile.codes):
                 yield "items: pile modifiers do not match its items", "pile %#x" % pile.id
-
-
-def _shape(problem):
-    """A problem line without its numbers: the name of the check it came from."""
-    return "".join("#" if c.isdigit() else c for c in problem.split("(")[0]).split("0x")[0].strip(" #:")[:60]
 
 
 class Fork:

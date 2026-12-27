@@ -52,6 +52,7 @@ import argparse
 import os
 import sys
 import time
+import traceback
 
 from engine.rng import DEFAULT_SEED
 from engine.world import DEFAULT_DIFFICULTY, World
@@ -345,15 +346,17 @@ def replay_cmd(a):
     on_start = on_tick = finish = None
     if getattr(a, "audio_log", None):
         on_start, on_tick, finish = replay_audio_log(a.audio_log, a.install)
+    until = getattr(a, "until", None)
     try:
-        world, got, recorded = session.replay_session(a.session, a.install, on_start=on_start, on_tick=on_tick)
+        ticks = None if until is None else max(0, until - session.load_session(a.session).get("start_tick", 0))
+        world, got, recorded = session.replay_session(a.session, a.install, ticks=ticks, on_start=on_start, on_tick=on_tick)
     except (OSError, ValueError, KeyError) as e:
         print("replay: %s" % e, file=sys.stderr)
         return 2
     print("tick %d result %s hash %s" % (got["tick"], got["result"] or "-", got["hash"]))
     if finish is not None:
         print("audio log: %d rows -> %s" % (finish(), a.audio_log))
-    if a.verify:
+    if a.verify and until is None:
         if not recorded or "hash" not in recorded:
             print("replay: no recorded hash (final.json missing or the session was killed)", file=sys.stderr)
             return 2
@@ -367,34 +370,79 @@ def replay_cmd(a):
 
 
 def playtest_cmd(a, parser):
-    """`playtest`: play the campaign maps by commands alone and print the table (docs/superpowers/specs/2026-12-27-playtest-automation-design.md; engine/playtest/)."""
+    """`playtest`: play the campaign maps by commands alone and print the table (docs/superpowers/specs/2026-12-27-playtest-automation-design.md; engine/playtest/).
+    Unattended: no prompt, no window; a run that hangs or dies is a failed row.  Exit code 0 = no failure (known ones excepted), 1 = failures, 2 = the runner could not run."""
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")      # nothing here opens a window or an audio device; a library that wants one gets the dummy
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    try:
+        return _playtest(a, parser)
+    except SystemExit:
+        raise
+    except Exception:
+        traceback.print_exc()
+        print("playtest: the runner itself failed", file=sys.stderr)
+        return 2
+
+
+def _playtest(a, parser):
     from allods2.cli import campaign_maps
     from engine.playtest import runner
-    if not a.monkey:
-        parser.error("only --monkey runs for now (the bot is step 2 of the design)")
-    names = a.maps.split(",") if a.maps else [os.path.basename(p).rsplit(".", 1)[0] for p in campaign_maps(a.install)]
-    out = a.out or os.path.join("out", "playtest", time.strftime("%Y%m%d-%H%M%S"))
+    old_sigs = None
+    if a.rerun:                                          # the failures of an earlier batch again: same map, seed, player and settings
+        try:
+            meta, jobs, old_sigs = runner.rerun_plan(a.rerun)
+        except (OSError, ValueError, KeyError) as e:
+            print("playtest --rerun: %s" % e, file=sys.stderr)
+            return 2
+        out = os.path.join(a.rerun, "rerun-" + time.strftime("%H%M%S"))
+        if not jobs:
+            print("playtest --rerun: %s holds no failure" % a.rerun)
+            return 0
+        names = sorted({m for m, _ in jobs})
+        meta = dict(meta, rerun_of=a.rerun)
+    else:
+        if not a.monkey:
+            parser.error("only --monkey runs for now (the bot is step 2 of the design)")
+        names = a.maps.split(",") if a.maps else [os.path.basename(p).rsplit(".", 1)[0] for p in campaign_maps(a.install)]
+        out = a.out or os.path.join("out", "playtest", time.strftime("%Y%m%d-%H%M%S"))
+        jobs = [(n, seed) for n in names for seed in range(1, a.seeds + 1)]
+        meta = {"player": "monkey", "immortal": a.immortal, "ticks": a.ticks, "maps": names, "seeds": a.seeds, "timeout": a.timeout, "install": a.install}
     os.makedirs(os.path.join(out, "sessions"), exist_ok=True)
-    jobs = [(n, seed) for n in names for seed in range(1, a.seeds + 1)]
-    print("playtest: %d runs (%d maps x %d seeds), %d ticks, %d jobs -> %s" % (len(jobs), len(names), a.seeds, a.ticks, a.jobs, out), flush=True)
+    print("playtest: %d runs, %d ticks, %d jobs -> %s" % (len(jobs), meta["ticks"], a.jobs, out), flush=True)
     done = []
 
     def progress(r):
         done.append(r)
+        runner.write_results(os.path.join(out, "results.json"), meta, done)          # after every run: an interrupted batch keeps its results
         print("  [%d/%d] map %-4s seed %d %-6s tick %-6d %5.1f s %s" % (len(done), len(jobs), r.map, r.seed, r.outcome, r.tick, r.seconds,
                                                                    "; ".join(sorted({n for n, _, _ in r.findings}))[:100]), flush=True)
-    results = runner.run_many(jobs, a.jobs, a.timeout, progress, ticks=a.ticks, player="monkey", immortal=a.immortal, out=os.path.join(out, "sessions"), install=a.install)
+    results = runner.run_many(jobs, a.jobs, meta["timeout"], progress, ticks=meta["ticks"], player=meta["player"], immortal=meta["immortal"],
+                              out=os.path.join(out, "sessions"), install=meta.get("install"))
+    runner.write_results(os.path.join(out, "results.json"), meta, results)
     text = runner.table(results)
     bad = [r for r in results if r.session]
     if bad:
         bad_replays = [r for r in bad if not r.replay.startswith("ok")]
         text += "\n\nreplay --verify of the %d kept sessions: %d reproduce the run%s" % (len(bad), len(bad) - len(bad_replays), "".join("\n  %s: %s" % (r.session, r.replay) for r in bad_replays))
+    known = runner.load_known()
+    shown = [r for r in results if runner.is_failure(r) and runner.is_known(r.signature, r.map, known)]
+    if shown:
+        text += "\n\nknown failures (docs/playtest-known.md, they do not count): %d runs" % len(shown)
+    if old_sigs is not None:
+        text += "\n\nrerun of %s, the player run again:\n" % a.rerun + "\n".join("  " + line for line in runner.rerun_report(old_sigs, results))
+        with open(os.path.join(a.rerun, "results.json"), encoding="utf-8") as f:
+            import json
+            first = json.load(f)["runs"]
+        rec = [r for r in first if r["failure"] and r["session"] and os.path.isdir(r["session"])]
+        if rec:
+            text += "\nthe recorded sessions replayed (commands as recorded; after a fix they may no longer reach the failure):\n" + "\n".join(
+                "  %s:%d  %s" % (r["map"], r["seed"], runner.verify(r["session"], meta.get("install"))) for r in rec)
     with open(os.path.join(out, "table.txt"), "w", encoding="utf-8") as f:
         f.write(text + "\n")
     runner.write_csv(os.path.join(out, "results.csv"), results)
     print("\n" + text)
-    print("\nwritten: %s/table.txt, results.csv, sessions/" % out)
-    return 1 if any(r.outcome in ("crash", "broken", "hang") for r in results) else 0
+    print("\nwritten: %s/table.txt, results.json, results.csv, sessions/" % out)
+    return runner.exit_code(results, known)
 
 
 class PlaySession:
@@ -595,6 +643,8 @@ def build_parser():
     pt.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="runs in parallel (default: the cores)")
     pt.add_argument("--timeout", type=float, default=900.0, help="seconds a run may take before it is killed and counted as a hang (default 900)")
     pt.add_argument("--out", help="output directory (default out/playtest/<time>): table.txt, results.csv, sessions/<map>-<seed>/ of the failures")
+    pt.add_argument("--rerun", metavar="DIR", help="run the failures of the batch in DIR again (same map, seed, player), with the player, and say per signature: fixed, still there or new; "
+                    "also replays the recorded sessions")
     pt.add_argument("--install")
     sh = sub.add_parser("shell", help="the game as the original starts: videos, main menu, new game, quit (the default command)")
     sh.add_argument("--size", type=_size, default=(640, 480), help="640x480 (default), 800x600 or 1024x768; the menus are centred 640x480 pictures")
@@ -633,6 +683,7 @@ def build_parser():
     rp = sub.add_parser("replay", help="run a recorded session again, headless")
     rp.add_argument("session", help="a session directory or its session.json")
     rp.add_argument("--verify", action="store_true", help="exit 1 when the world hash differs from final.json")
+    rp.add_argument("--until", type=int, metavar="TICK", help="stop at this tick (absolute) and print the state: look at a failing run shortly before it fails")
     rp.add_argument("--install")
     rp.add_argument("--audio-log", metavar="CSV", help="also run the sound model on the replay and write its log (docs/engine/audio.md 7)")
     add_audio_flags(r)

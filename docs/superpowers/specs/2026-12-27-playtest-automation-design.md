@@ -1,6 +1,6 @@
 # Automated playtests: design
 
-Status: approved in a reduced scope (2026-12-27). Out of scope by the user's decision: comparison with the original game, runs through the window,
+Status: approved in a reduced scope (2026-12-27); step 1 of section 5 built (sessions, runner, checks, monkey; README "Automated playtests"). Out of scope by the user's decision: comparison with the original game, runs through the window,
 towns, input recording, a bug-mark key.
 
 ## 1. Purpose
@@ -48,3 +48,22 @@ with a count. The normal test suite gets synthetic tests per module and map 32 w
 2. Goals and the bot: map 32, then all maps; sort the misses into bot weakness and engine bug, fix the latter.
 
 Late maps run with a fresh party are too hard for it: there `--immortal` is the measure.
+
+## 6. The loop (unattended, test -> fix -> test)
+
+The runner is built to be run by a fixer without a person: `playtest` ... -> read the failures -> failing synthetic test -> fix -> `playtest --rerun DIR` -> commit -> next signature.
+
+1. No prompt, no window, no display or audio device (SDL dummy drivers set). One process per run with a hard timeout: a run that hangs, is killed or dies natively is one
+   failed row (`hang`, `worker died`), never a hung batch.
+2. Exit code: 0 = no failure, 1 = failures that are not on the known list, 2 = the runner itself could not run (a bad `--rerun` directory, an exception outside a run).
+   Failures are `crash`, `broken`, `hang`; `stuck` is a failure only for a player that has a goal (the bot): the monkey wanders, so its stuck says nothing (DECISION).
+3. `results.json` beside `table.txt`, rewritten atomically after every finished run: the batch settings, per run map / seed / player / result / tick / signature / session path /
+   `replay_command` / `replay_verify` / detail (traceback line or check text), and the failures grouped by signature.
+4. Signatures are stable across unrelated edits: `ExceptionType at file in function` (no line numbers), or the check name with ids, numbers and cells replaced by `#`
+   (`consistency: unit #: step (#, #) -> (#, #) is not one cell`), `fork: save, load and continue differ`, `hang: over the time limit`, `worker died`.
+5. `playtest --rerun DIR` runs only DIR's failures again with the same map, seed, player and settings (output in `DIR/rerun-<time>/`) and prints per signature `fixed`,
+   `still` or `new`; it runs the PLAYER again (after a fix the recorded commands may lead elsewhere) and also replays the recorded sessions (`replay --verify`), both reported.
+6. For a failure `replay_command` is one printed line, `python -m engine replay SESSION --until TICK` (32 ticks before the first finding), which stops there and prints
+   tick, result and hash for a fixer who wants to look at the state.
+7. `docs/playtest-known.md`: failures the loop cannot or should not fix (signature, maps, reason, spec link). They are shown, not counted. An entry needs a documented
+   quirk of the original or a stated limit of the player, never a wish for a green batch.

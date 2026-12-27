@@ -37,6 +37,7 @@ from both places when answered).
 ## Movement and orders
 
 - Player commands: built (`0x1b` defend, `0x24` use, `0x1f` cast at a cell; patrol `0x1d` is unreachable from the exe's UI); left: the consolidated VERIFY IN GAME list. [simulation](engine/simulation.md#open-questions), [simulation §9](engine/simulation.md#9-handoff-to-combat-phase-i)
+- Follow driver lag: a chaser trails a fleeing target by ~4 cells (INFERRED from the asm, not compared with the original). [simulation](engine/simulation.md#open-questions)
 - Click to move: none open (the heap read is a DECISION, [research §9](engine/click-to-move-research.md#9-open-questions); the voice slots are built in K11).
 
 ## Interface

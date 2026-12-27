@@ -44,6 +44,9 @@ Plays the maps by commands alone (fog, AI and script on, as `play`): `--monkey` 
 `--immortal` refills the party to full HP every tick (separates a lost fight from an impossible mission), runs go in `--jobs` processes with a `--timeout`.
 Output in `out/playtest/<time>/`: `table.txt` (won / lost / stuck / crash / broken per map, equal failures as one line with a count), `results.csv` and a session
 per failure (`sessions/<map>-<seed>/`), which `python -m engine replay DIR --verify` reproduces and names the first differing interval of when it does not.
+Unattended: no prompt, no window; a hung or dead run is one failed row. Exit code 0 = no failure, 1 = failures (not on [docs/playtest-known.md](docs/playtest-known.md)),
+2 = the runner could not run. `results.json` (per run: result, signature, session, the one-line `replay ... --until TICK`; failures grouped by signature) is written after every run.
+`playtest --rerun DIR` plays DIR's failures again with the same player and says per signature fixed / still / new.
 The bot that plays for the goal is step 2 of [the design](docs/superpowers/specs/2026-12-27-playtest-automation-design.md).
 
 ## Quirks kept from the original

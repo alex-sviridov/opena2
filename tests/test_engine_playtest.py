@@ -12,8 +12,6 @@ from engine.__main__ import main
 from engine.playtest import checks as K
 from engine.playtest import immortal_system, runner
 from engine.playtest.monkey import Monkey
-from engine.sim import Simulation
-from engine.sim import commands as C
 from engine.sim import gear
 from engine.world import Player, Unit, UNIT_ID_BASE, World
 
@@ -89,7 +87,7 @@ def test_crash_key_names_exception_and_place_so_equal_crashes_are_one_line():
         boom()
     except ZeroDivisionError as e:
         key = K.crash_key(e)
-    assert key.startswith("ZeroDivisionError at tests/test_engine_playtest.py:") and key.endswith("in boom")
+    assert key == "ZeroDivisionError at tests/test_engine_playtest.py in boom"
 
 
 def test_the_oracles_refill_system_raises_the_party_to_full_hp_only():
@@ -163,7 +161,7 @@ def test_a_crash_in_a_step_leaves_a_session_that_crashes_again(tmp_path, monkeyp
     monkeypatch.setattr(vitals, "vitals_system", bad)
     monkeypatch.setattr("engine.sim.simulation.vitals_system", bad)
     r = runner.run_one("32", 1, ticks=2000, out=str(tmp_path))
-    assert r.outcome == "crash" and r.tick == 300 and r.findings[0][0].startswith("KeyError at tests/test_engine_playtest.py:") and r.session
+    assert r.outcome == "crash" and r.tick == 300 and r.findings[0][0].startswith("KeyError at tests/test_engine_playtest.py in ") and r.session
     assert runner.verify(r.session).startswith("ok (crashes again: KeyError")
 
 
@@ -178,3 +176,57 @@ def test_the_monkey_only_reads_the_world():
     for w.tick in range(0, 4000):
         n += len(m.commands(w))
     assert n > 200 and w.dump_hash() == before
+
+
+def test_signatures_hold_no_line_numbers_ids_or_ticks():
+    assert K.plain("unit 0x6046: step (25, 57) -> (23, 54) is not one cell") == "unit #: step (#, #) -> (#, #) is not one cell"
+    assert K.plain("unit 0x6046: step (1, 2) -> (9, 9) is not one cell") == K.plain("unit 0x7: step (25, 57) -> (23, 54) is not one cell")
+
+
+def test_results_json_groups_failures_and_the_known_list_lowers_the_exit_code(tmp_path):
+    rs = [runner.Result("32", 1, "won", 900, 1.0), runner.Result("32", 2, "crash", 40, 0.5, [("KeyError at engine/x.py in f", "KeyError: 4", 40)], "/s/32-2"),
+          runner.Result("50", 1, "crash", 60, 0.5, [("KeyError at engine/x.py in f", "KeyError: 9", 60)], "/s/50-1"),
+          runner.Result("50", 2, "stuck", 3000, 2.0, [], "/s/50-2")]          # the monkey's stuck is no failure
+    d = runner.results_dict({"player": "monkey"}, rs, known=[])
+    assert [r["failure"] for r in d["runs"]] == [False, True, True, False]
+    assert d["failures"] == [{"signature": "KeyError at engine/x.py in f", "count": 2, "known": False, "runs": ["32:2", "50:1"]}]
+    assert d["runs"][1]["replay_command"] == "python -m engine replay /s/32-2 --until 8"
+    assert runner.exit_code(rs, known=[]) == 1
+    assert runner.exit_code(rs, known=[("KeyError at engine/x.py in f", None)]) == 0
+    assert runner.exit_code(rs, known=[("KeyError at engine/x.py in f", {"32"})]) == 1          # the other map still fails
+    md = tmp_path / "known.md"
+    md.write_text("| signature | maps | reason | spec |\n|---|---|---|---|\n| `KeyError at engine/x.py in f` | 32, 50 | a quirk | [s](x.md) |\n")
+    assert runner.load_known(str(md)) == [("KeyError at engine/x.py in f", {"32", "50"})]
+    assert runner.load_known(str(tmp_path / "none.md")) == []
+    assert runner.rerun_report({"A": ["32:1"], "B": ["50:1"]}, [runner.Result("50", 1, "crash", 1, 1, [("B", "", 1)]), runner.Result("50", 2, "crash", 1, 1, [("C", "", 1)])]) \
+        == ["fixed    A  (32:1)", "still    B  (50:1)", "new      C  (50:2)"]
+
+
+@needs_data
+def test_the_loop_runs_unattended_fails_with_exit_1_and_rerun_says_fixed(tmp_path, monkeypatch, capsys):
+    """A crash in a step: exit code 1, results.json with the signature and the one-line look command; `--rerun` after the fix says fixed and exits 0."""
+    from engine.sim import vitals
+    real = vitals.vitals_system
+
+    def bad(world, commands):
+        if world.tick == 300:
+            raise KeyError("boom")
+        real(world, commands)
+    monkeypatch.setattr(vitals, "vitals_system", bad)
+    monkeypatch.setattr("engine.sim.simulation.vitals_system", bad)
+    out = str(tmp_path / "b")
+    assert main(["playtest", "--maps", "32", "--seeds", "1", "--monkey", "--ticks", "600", "--jobs", "1", "--out", out]) == 1
+    d = json.loads((tmp_path / "b" / "results.json").read_text())
+    run = d["runs"][0]
+    assert run["result"] == "crash" and run["signature"].startswith("KeyError at tests/test_engine_playtest.py in ") and run["failure"] and not run["known"]
+    assert run["replay_command"].endswith("--until 268") and d["failures"][0]["runs"] == ["32:1"]
+    assert main(["replay", run["session"], "--until", "268"]) == 0 and "tick 268" in capsys.readouterr().out
+    assert main(["playtest", "--rerun", out, "--jobs", "1"]) == 1               # still there
+    assert "still    KeyError" in capsys.readouterr().out
+    monkeypatch.undo()
+    assert main(["playtest", "--rerun", out, "--jobs", "1"]) == 0
+    assert "fixed    KeyError" in capsys.readouterr().out
+
+
+def test_the_runner_failing_itself_is_exit_2(tmp_path, capsys):
+    assert main(["playtest", "--rerun", str(tmp_path / "nothing")]) == 2
