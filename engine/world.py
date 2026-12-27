@@ -559,6 +559,7 @@ class Unit:
     done: bool = True               # +0x136 the swing has finished (set when the recovery ends)
     swing_target: int = None        # +0x5c target of the swing in progress
     last_attacker: int = None       # +0x40 whoever hit this unit last
+    last_spell: int = 0             # +0x48 the spell number of that blow (0 = a weapon blow): the kill credit's school (FUN_00512fcb)
     # death, regeneration and XP (docs/engine/combat.md section 12; sim/death.py, vitals.py, xp.py)
     death_seen: bool = False        # +0x13c the HP <= 0 branch ran once (never reset: a revived unit skips it the next time)
     death_tick: int = None          # world tick of that first run (`T0`); the dying animation starts there

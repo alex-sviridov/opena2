@@ -13,13 +13,13 @@ from engine.sim import campaign as C, gear
 from helpers import needs_data
 
 # codes of the synthetic table
-SWORD, SWORD2, AXE, TWO_HANDED, SHIELD, HELM, ROBE, BOOK_KNOWN, BOOK_NEW, POTION, STAFF = range(0x101, 0x10C)
+SWORD, SWORD2, AXE, TWO_HANDED, SHIELD, HELM, ROBE, BOOK_KNOWN, BOOK_NEW, POTION, STAFF, MAGIC_DAGGER = range(0x101, 0x10D)
 
 
-def rec(kind, price, suitable=1, school=1, two=0, cls=0, subtype=0, effects=()):
+def rec(kind, price, suitable=1, school=1, two=0, cls=0, subtype=0, effects=(), damage=None):
     fields = {"suitable_for": suitable, "attack_type": school, "two_handed": two}
     defn = SimpleNamespace(kind=kind, subtype=subtype, cls=cls, name="x", effects_text="", fields=fields, can_use=lambda mage, s=suitable: bool(s & (2 if mage else 1)))
-    return SimpleNamespace(defn=defn, price=price, effects=effects, stats=SimpleNamespace(weight=1))
+    return SimpleNamespace(defn=defn, price=price, effects=effects, stats=SimpleNamespace(weight=1, damage_min=price // 10 if damage is None else damage, damage_spread=0))
 
 
 class Table:
@@ -27,7 +27,7 @@ class Table:
 
     def __init__(self):
         W, A, SP = idefs.WEAPON, idefs.ARMOUR, idefs.SPECIAL
-        self.recs = {SWORD: rec(W, 300), SWORD2: rec(W, 100), AXE: rec(W, 900, school=2), TWO_HANDED: rec(W, 400, two=2), STAFF: rec(W, 500, suitable=2),
+        self.recs = {SWORD: rec(W, 300), SWORD2: rec(W, 100), AXE: rec(W, 900, school=2), TWO_HANDED: rec(W, 400, two=2), STAFF: rec(W, 500, suitable=2), MAGIC_DAGGER: rec(W, 900, damage=5),
                      SHIELD: rec(idefs.SHIELD, 150), HELM: rec(A, 200, cls=3), ROBE: rec(A, 250, suitable=2, cls=7),
                      BOOK_KNOWN: rec(SP, 100, subtype=gear.BOOK), BOOK_NEW: rec(SP, 120, subtype=gear.BOOK),
                      POTION: rec(SP, 50, subtype=gear.POTION, effects=(idefs.Effect(gear.K_HEAL_HP, 30),))}
@@ -178,3 +178,27 @@ def test_the_bot_picks_its_attack_spell_by_the_foes_protection_map_81():
     from engine.playtest import runner
     r = runner.run_one("81", 1, ticks=30000, player="bot", immortal=True, party="fit")
     assert r.outcome == "won" and r.party == "fit"
+
+
+def test_a_fighters_weapon_is_chosen_by_damage_not_by_price():
+    h = hero(weapon=SWORD2)                                     # damage 10
+    g = game([h], 2000)
+    PY.shop_stock(g, 2, shelf(item(MAGIC_DAGGER), item(SWORD)), TABLE)       # the dagger costs 900 but hits for 5; the sword costs 300 and hits for 30
+    assert worn(h, gear.SLOT_WEAPON) == SWORD
+
+
+def test_a_second_pass_spends_the_rest_on_an_item_dearer_than_a_share():
+    h1, h2 = hero(weapon=SWORD), hero(weapon=SWORD, number=0x16)
+    h2.state.equipment = h2.state.equipment[:2] + (item(HELM),) + h2.state.equipment[3:]        # the second hero wears one already: the first pass leaves the helm to nobody
+    g = game([h1, h2], 300)                                     # the first share is 150: the helm costs 200, only the whole gold covers it
+    PY.shop_stock(g, 2, shelf(item(HELM)), TABLE)
+    assert worn(h1, 3) == HELM and g.gold == 100
+
+
+def test_the_dearest_slot_winner_is_bought_first():
+    h = hero(weapon=SWORD2)
+    g = game([h], 1000)
+    st = P.ShopState(g, 2, shelf(item(MAGIC_DAGGER), item(SWORD), item(HELM)), TABLE)
+    shelf_no, index, it, slot = PY.best_upgrade(st, 1000)
+    assert (it.code, slot) == (SWORD, gear.SLOT_WEAPON)         # the dagger is dearer but hits for less than the worn sword: it is no winner of the weapon slot; the sword (300) beats the helm (200)
+    assert PY.best_upgrade(st, 250)[2].code == HELM

@@ -95,12 +95,19 @@ def damage_credit(world, attacker, victim, dmg, before, spell=0):
 
 
 def kill_credit(world, victim):
-    """`FUN_00512fcb` at the removal tick: `0.5 * victim.xp` to the last hitter if it is a living hero (HP >= 0), a summoned victim pays nothing;
-    then the repeat-kill list is updated."""
+    """`FUN_00512fcb` at the removal tick: `0.5 * victim.xp` to the last hitter if it is a living hero (HP >= 0), a summoned victim pays nothing; then the repeat-kill list is updated.
+    The school is the sphere of the spell of the killing blow (`victim+0x48`, `Unit.last_spell`) when the killer is a mage (`0x512ff3`-`0x513021`), 0 after a weapon blow (a mage earns nothing
+    from it, the list still advances); a spell kill by a non-mage returns at once (`0x512fe0`-`0x512fee`: no credit, no list entry).  CONFIRMED."""
     killer = world.units.get(victim.last_attacker)
     if killer is None or killer.hp < 0 or not is_hero(killer) or victim.behaviour & 8 or victim.stats is None:
         return
-    award(world, killer, int(0.5 * victim.stats.get("xp", 0)), 0, victim)
+    spell, school = victim.last_spell, 0
+    if spell:
+        if not combat_stats(world, killer).mage:
+            return
+        sp = world.spell_table.get(spell) if world.spell_table is not None else None
+        school = sp.sphere if sp is not None else 0
+    award(world, killer, int(0.5 * victim.stats.get("xp", 0)), school, victim)
     for e in killer.kill_list:
         if e[0] == victim.server_id:
             e[1] += 1

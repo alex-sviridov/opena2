@@ -334,6 +334,28 @@ def test_kill_credit_goes_to_the_last_hitter_only_and_applies_the_repeat_discoun
     assert other.xp == prog.start_pools(other.skills)[0]                 # nobody else was paid
 
 
+def test_kill_credit_school_follows_the_killing_spell_and_the_killer_class():
+    """`FUN_00512fcb` (0x512fcb): the school is the sphere of the killing blow's spell for a mage, a weapon blow pays a mage nothing (the list still advances),
+    a spell kill by a non-mage returns before the award and the list."""
+    from types import SimpleNamespace
+    w = world()
+    w.spell_table = SimpleNamespace(get=lambda n: SimpleNamespace(sphere=3))
+    mage = hero(w, 1, 10, 10, skills=(0, 80, 10, 60, 10, 10))
+    mage.combat.mage = True
+    mage.best_school = 3
+    fighter = hero(w, 2, 12, 10)
+    sim = Simulation(w)
+    cases = []
+    for who, spell in ((mage, 7), (mage, 0), (fighter, 7), (fighter, 0)):
+        v = unit(w, 10 + len(cases), 11, 11 + len(cases), hp=-20, stats=mon(xp=200, dying_time=0))
+        v.server_id = 90 + len(cases)
+        v.last_attacker, v.last_spell = who.id, spell
+        before, listed = who.xp, len(who.kill_list)
+        run(sim, 2)
+        cases.append((who.xp != before, len(who.kill_list) - listed, tuple(i for i, (a, b) in enumerate(zip(who.xp, before)) if a != b)))
+    assert cases == [(True, 1, (2,)), (False, 1, ()), (False, 0, ()), (True, 1, (0,))]
+
+
 def test_a_unit_listed_twice_pays_its_kill_twice_and_drops_its_loot_once():
     """`World.extra_entries` (triggers.md section 8): the removal runs once per creature-list entry."""
     w = world()

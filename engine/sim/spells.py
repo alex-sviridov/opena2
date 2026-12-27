@@ -514,7 +514,7 @@ def drain_release(world, u, t, spell, level):
         ai.on_hit(world, u, t)
     t.hp = before - amount
     log(world, Damage(world.tick, u.id, t.id, amount, t.hp, 0, True))
-    t.last_attacker = u.id
+    t.last_attacker, t.last_spell = u.id, DRAIN_LIFE
     if before > 0 and t.hp <= 0:
         log(world, Died(world.tick, t.id, u.id))
     heal(world, u, amount, u)
@@ -790,7 +790,7 @@ def apply_point(world, c):
     before = t.hp
     t.hp = before - res.damage
     if c.hostile and caster is not None:
-        t.last_attacker = caster.id
+        t.last_attacker, t.last_spell = caster.id, c.spell
         if world.ai_on:
             ai.on_hit(world, caster, t)
     if before > 0 or t.hp > -10:

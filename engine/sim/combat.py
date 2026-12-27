@@ -385,7 +385,7 @@ def resolve_attack(world, a, t, st):
     before = t.hp
     t.hp = before - res.damage                      # the exe's s16 (no wrap here: HP stays within +-32767 in play)
     if a.stats is not None:
-        t.last_attacker = a.id
+        t.last_attacker, t.last_spell = a.id, 0         # `0x5174ce`-`0x5174ee`: the blow's spell byte (a weapon blow: 0, INFERRED for a mage's own blow)
     if world.ai_on:
         ai.on_hit(world, a, t)                      # FUN_0056e6b8 at the end of take_hit (docs/engine/ai.md 8)
     if before > 0 or t.hp > -10:                    # message 0x73 (C§5.1 step 5)

@@ -537,7 +537,7 @@ def unit_object(world, u, out, table, owner_ptr, off_map=False):
         d138=u.step_end & 0xFFFFFFFF, b13c=int(u.death_seen),
         packed=(number & 0xFFFF) | ((1 << 24) if u.behaviour & SUMMONED else 0), d144=effect_mask & 0xFFFFFFFF,
         pack=pack, spells=spells,
-        d5c=out.target(u.swing_target), d64=0, d44=wrapper_word, d40=out.target(u.last_attacker), b48=0)
+        d5c=out.target(u.swing_target), d64=0, d44=wrapper_word, d40=out.target(u.last_attacker), b48=u.last_spell & 0xFF)
     if u.human:
         obj.hum = SS.Humanoid(struct.pack("<6I", u.best_school, *(tuple(u.xp) + (0,) * 5)[:5]), slots)
         obj.held = None
@@ -879,7 +879,7 @@ def unit_from_object(world, su, assets, owner, by_index, uid_of_ptr):
     u.order, u.state, u.phase = (struct.unpack("<I", b)[0] for b in (su.r50, su.r54, su.r58))
     u.timer, u.done, u.death_seen, u.step_end = su.b6c, bool(su.b136), bool(su.b13c), su.d138
     u.hp_acc, u.mana_acc, u.xp_total, u.name = su.b_a2, su.b_a3, su.d130, su.name
-    u.swing_target, u.last_attacker = uid_of_ptr(su.d5c), uid_of_ptr(su.d40)
+    u.swing_target, u.last_attacker, u.last_spell = uid_of_ptr(su.d5c), uid_of_ptr(su.d40), su.b48
     u.mana, u.mana_max = _signed16(su.words[11]), _signed16(su.words[12])
     if su.d44 & 0x80000000:                                  # the cast wrapper: DECISION, the number (and an item cast's count) in the unknown dword `+0x44`
         count = (su.d44 >> 8) & 0xFFFF
@@ -1056,7 +1056,7 @@ def world_from_stream(world, stream, st, m, assets, seed=None):
         for attr, off in (("target", "target_ptr"), ("leader", "leader_ptr"), ("follow_target", "approach_ptr"), ("cast_target", "cast_target_ptr")):
             setattr(u, attr, ptr_unit.get(B.BRAIN.get(su.brain, off)))
         u.ai.target, u.ai.hit_by = ptr_unit.get(B.BRAIN.get(su.brain, "pool_ptr")), ptr_unit.get(B.BRAIN.get(su.brain, "last_caster"))
-        u.swing_target, u.last_attacker = ptr_unit.get(su.d5c), ptr_unit.get(su.d40)
+        u.swing_target, u.last_attacker, u.last_spell = ptr_unit.get(su.d5c), ptr_unit.get(su.d40), su.b48
         if u.cast is not None and u.state == 0xD:
             u.cast.target = u.swing_target
         u.mover.follow = ptr_unit.get(B.MOVER.get(su.mover, "follow_ptr"))

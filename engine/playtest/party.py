@@ -8,11 +8,13 @@ A fresh party (one level-20 fighter, no gold) loses a late map in minutes and sa
   player): every hostile unit of a finished mission pays its experience (the hit credit and the kill credit of `sim.xp`, through `xp.award`: Mind scaling, the
   repeat-kill list, the off-school cut), the victims taken in turn by the heroes, a fighter in its weapon school, a mage in its best school; the gold is the
   EXPECTED loot gold of those units (`gold_chance` percent of `gold_base + spread / 2`) plus the gold of the sacks on the map.  Loot items are left out.
-* gear and spells: bought in the towns that are open at that point from the stock their shops really generate (`shop.Stock.generate`, the table of `Campaign.shop`),
-  by one rule, through the shop window's own model (`shop.ShopState`: table, Buy, the doll's drop = `gear.put`).  Each hero in turn gets an equal share of the gold that is
-  left, buys the most expensive item that he can use and that is dearer than what he wears in its slot (a weapon of his best school, a shield while his weapon is one-handed, an armour slot; a book of a spell a mage does not know), sells what it replaces,
-  until nothing fits the share; what is left of all shares buys healing potions (5 a hero at most).  Price is the measure of quality (the exe's own number: base x material x
-  quality + effects); a two-handed weapon is not bought.  No number depends on a map; nothing is added to a stat.
+* gear and spells: bought in the towns that are open at that point from the stock their shops really generate (`shop.Stock.generate`, the table of `Campaign.shop`), through the shop
+  window's own model (`shop.ShopState`: table, Buy, the doll's drop = `gear.put`), by one rule in two passes.  First each hero in turn gets an equal share of the gold that is left, then
+  each gets all of what is left (an item dearer than a share still helps whoever wears the worst in its slot).  A hero buys, again and again, the dearest of the slot winners: for every slot
+  the best piece that he can use and that beats what he wears there (a fighter's weapon by damage, everything else by price, which is the exe's own number: base x material x quality +
+  effects), a weapon being of his best school, a shield only while his weapon is one-handed, an armour slot, a book of a spell a mage does not know.  What it replaces is sold.  A two-handed
+  weapon is not bought.  What is left of the gold buys healing potions (5 a hero at most).  No number depends on a map; nothing is added to a stat.  The attribute potions (Body, Reaction,
+  Mind, Spirit) are not in any shop (`itemgen.STOCK_POTIONS`), so Body stays what the character generator gave (progression.md 3.1).
 
 The party of map N is the state before N (after the shop of the visit that precedes it).  Maps the chain does not play (the other classes' slots, 51, 83) take the party of
 the map in the same slot (`SIBLING`).  Deterministic: the chain, the shop stocks and the order of everything derive from the seed.  Nothing here is stored in the repo; a batch
@@ -47,11 +49,26 @@ def hostile_units(world):
     return sorted(out, key=lambda u: u.id)
 
 
-def credit_kill(world, hero, victim):
+def attack_spheres(world, hero):
+    """The spheres (1..5) of the damage spells a mage knows: what he casts at a foe (the bot's rule `select_spell`, a player's habit), so what a kill pays him is shared among them."""
+    known = spells.known_mask(hero)
+    out = []
+    for n in range(1, 30):
+        sp = world.spell_table.get(n) if known >> n & 1 else None
+        if sp is not None and sp.targets_unit and sp.defensive != 1 and sp.damage_max > 0 and 0 < sp.sphere < 6 and sp.sphere not in out:
+            out.append(sp.sphere)
+    return sorted(out)
+
+
+def credit_kill(world, hero, victim, k=0):
     """What killing `victim` pays `hero`: the hit credit (`xp.damage_credit`: `0.5 xp + 1` over the victim's whole HP) and the kill credit (`0.5 xp`), both through `xp.award`; a
-    mage earns in its best school (its spells), a fighter in its weapon's.  The repeat-kill list is advanced as `xp.kill_credit` does."""
+    fighter earns in his weapon's school, a mage in the sphere of the spell that kills (`xp.damage_credit` with the spell number, and `xp.kill_credit` after a spell kill: both halves go to the sphere): the spheres of his damage spells in turn (`k` = the victim's number), his best school when he has none.  The repeat-kill list is
+    advanced as `xp.kill_credit` does."""
     xp = victim.stats.get("xp", 0)
-    school = hero.best_school if combat.combat_stats(world, hero).mage else 0
+    school = 0
+    if combat.combat_stats(world, hero).mage:
+        spheres = attack_spheres(world, hero)
+        school = spheres[k % len(spheres)] if spheres else hero.best_school
     XP.award(world, hero, int(0.5 * xp + 1), school, victim)
     XP.award(world, hero, int(0.5 * xp), school, victim)
     for e in hero.kill_list:
@@ -79,7 +96,7 @@ def credit_mission(game, world):
     gold = sum(p.gold for p in world.items.values()) + sum(expected_gold(u) for u in victims)
     for i, v in enumerate(victims):
         if heroes:
-            credit_kill(world, heroes[i % len(heroes)], v)
+            credit_kill(world, heroes[i % len(heroes)], v, i // len(heroes))
     human.gold += int(gold)                             # the mission's world: `carry_over` moves it to the campaign
     return len(victims), sum(v.stats.get("xp", 0) for v in victims), int(gold)
 
@@ -106,14 +123,24 @@ def wear_slot(table, item, mage, school=0):
     return slot if 3 <= slot <= gear.SLOT_COUNT else None
 
 
+def score(table, item, slot, mage, price):
+    """How good an item is in its slot: a fighter's weapon by its damage (`ItemStats` after material and quality, plus the enchantments that add damage: kinds 43 / 49 and the elemental
+    44..48 with half their spread), because the price of a magic dagger can pass that of a plain long sword; everything else by price (the exe's own sum of the pieces' costs)."""
+    if slot != gear.SLOT_WEAPON or mage:
+        return price
+    r = gear.resolve(table, item)
+    bonus = sum(e.value + (getattr(e, "spread", 0) or 0) / 2 if e.kind in idefs.ELEMENT_DAMAGE else e.value for e in r.effects if e.kind in (idefs.STAT_DAMAGE, idefs.STAT_DAMAGE_BONUS) + idefs.ELEMENT_DAMAGE)
+    return r.stats.damage_min + r.stats.damage_spread / 2 + bonus
+
+
 def best_upgrade(st, budget):
-    """The most expensive item on the open shelves that the shown hero can use, that costs at most `budget` and more than what he wears in its slot (a book: any unknown spell):
-    `(shelf, index, item, slot)` or None."""
+    """The item the shown hero buys next: on the open shelves, for each slot the best piece that he can use, that costs at most `budget` and is better than what he wears there
+    (`score`: a fighter's weapon by damage, the rest by price; a book: any unknown spell), and of those slot winners the dearest.  `(shelf, index, item, slot)` or None."""
     mage, state = st.hero_is_mage(), st.entry().state
     worn = st.bag().slots()
     known = state.spellbook or spells.known_mask(state)
     two_handed = gear.SLOT_WEAPON in worn and gear._two_handed(SimpleNamespace(item_table=st.table), worn[gear.SLOT_WEAPON])      # a shield would push such a weapon out of its hands
-    best = None
+    winners = {}                                                                                  # slot -> (score, price, shelf, index, item)
     for s, shelf in enumerate(st.stock.shelves):
         if not st.shelf_open(s):
             continue
@@ -130,11 +157,16 @@ def best_upgrade(st, budget):
                 if known >> slot[1] & 1:
                     continue
                 now = 0
+                sc = price
             else:
-                now = st.price(worn[slot]) if slot in worn else 0
-            if price > now and (best is None or price > best[0]):
-                best = (price, s, i, it, slot)
-    return best[1:] if best else None
+                now = score(st.table, worn[slot], slot, mage, st.price(worn[slot])) if slot in worn else 0
+                sc = score(st.table, it, slot, mage, price)
+            if sc > now and (slot not in winners or (sc, price) > winners[slot][:2]):
+                winners[slot] = (sc, price, s, i, it)
+    if not winners:
+        return None
+    slot = max(winners, key=lambda k: (winners[k][1], str(k)))
+    return winners[slot][2:] + (slot,)
 
 
 def buy_one(st, shelf, index):
@@ -202,26 +234,27 @@ def shop_stock(game, town, stock, table):
     """The rule of the module docstring on a given stock (the party's gold is `game.gold`): returns the number of items bought."""
     st = P.ShopState(game, town, stock, table)
     bought = 0
-    for h in range(len(st.entries)):                    # each hero in turn: an equal share of what is left
-        st.hero = h
-        share = game.gold // (len(st.entries) - h)
-        spent = game.gold
-        refused = set()
-        for _ in range(64):
-            pick = best_upgrade(st, share - (spent - game.gold))
-            if pick is None:
-                break
-            shelf, index, item, slot = pick
-            if (item.code, item.mods) in refused:
-                break
-            old = st.bag().slots().get(slot) if not isinstance(slot, tuple) else None
-            if buy_one(st, shelf, index) is None:
-                break
-            bought += 1
-            if not wear(st, item):
-                refused.add((item.code, item.mods))     # bought but not worn (the equip rules refused it): not tried again
-            elif old is not None:
-                sell(st, old)                           # the piece it replaced goes back to the shop (half its price)
+    for share_of in (lambda h: game.gold // (len(st.entries) - h), lambda h: game.gold):         # first each hero in turn an equal share of what is left, then the rest (an item dearer than a share) for whoever gains by it
+        for h in range(len(st.entries)):
+            st.hero = h
+            share = share_of(h)
+            spent = game.gold
+            refused = set()
+            for _ in range(64):
+                pick = best_upgrade(st, share - (spent - game.gold))
+                if pick is None:
+                    break
+                shelf, index, item, slot = pick
+                if (item.code, item.mods) in refused:
+                    break
+                old = st.bag().slots().get(slot) if not isinstance(slot, tuple) else None
+                if buy_one(st, shelf, index) is None:
+                    break
+                bought += 1
+                if not wear(st, item):
+                    refused.add((item.code, item.mods))     # bought but not worn (the equip rules refused it): not tried again
+                elif old is not None:
+                    sell(st, old)                           # the piece it replaced goes back to the shop (half its price)
     for _ in range(POTIONS):                            # what is left buys healing potions, one for each hero in turn
         for h in range(len(st.entries)):
             st.hero = h

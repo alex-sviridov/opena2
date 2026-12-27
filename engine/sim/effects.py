@@ -463,7 +463,7 @@ def point_tick(world, c):
     apply(world, t, c.effect)
     caster = world.units.get(c.caster)
     if c.hostile and caster is not None:
-        t.last_attacker = caster.id
+        t.last_attacker, t.last_spell = caster.id, c.spell
         if world.ai_on:
             ai.on_hit(world, caster, t)
 
@@ -552,7 +552,7 @@ def reach(world, c, t):
         t.last_attacker = None
         return
     if c.spell != DARKNESS:
-        t.last_attacker = caster.id
+        t.last_attacker, t.last_spell = caster.id, c.spell
     if world.ai_on:
         ai.on_hit(world, caster, t, area=True)
 

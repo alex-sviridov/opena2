@@ -80,6 +80,23 @@ So: **a school skill-up changes**: (1) the melee to-hit and minimum damage of a 
 `healthMax` (see §6 for the consequence). All CONFIRMED (`0x51366b`, constants `0x5d0830..0x5d0890` read); the female type numbers
 and the mapping of the four cap rows to attributes are read from the code (`0x5136a5..0x513719`).
 
+### 3.1 What grows, what does not (CONFIRMED, checked again for the fitted party of the playtests)
+
+* The recompute `FUN_0051366b` only **clamps** each attribute: `attr = min(attr, cap + bonus byte)` (`0x513758`-`0x513872`). The level-up `FUN_005128cb` (`0x5128cb`-`0x512f41`) never writes
+  an attribute word (`+0x84 / 0x86 / 0x88 / 0x8a`); it raises a skill and calls the recompute. So **Body, Reaction, Mind and Spirit never grow with XP in single player**: they are what the
+  character generator / the template gave, plus the equipment and effect modifiers. The one permanent source is the four potions Body / Reaction / Mind / Spirit (+1 each, listed at price
+  1,000,000, `FUN_0051ce12` stat switch, [items §15](items.md#15-equip-use-pack-and-ground-items-confirmed-engine-sim-gearpy)); **no shop stocks them** (`itemgen.STOCK_POTIONS` = regeneration, medium / big healing and mana) and
+  **no map hands one out** (every item of every section 8 group of the 46 maps, carried or on the ground, is a class item, a book or a `Quest ...` item); the loot generator makes class items only. What
+  Scenario.dll's rewards and the quest upgrade message `0x38` give was not decoded for potions (INFERRED: none, nothing in the install's data names one).
+* An award is dropped at skill >= 100 (`cmp 0x64; jge`, `0x512a91` spells / `0x512c63` weapon school), so the pool and `total` of a school stop at `thr[100] = 13,780`. HP / mana gain from XP only through
+  `total` (`G = log_1.1(total / 5000 + 1)`, at most about 14 for one school at 100, 28 for two): a fighter with Body 40 stays at 156-173 HP for the rest of the game (a mage at 14-45 HP, more only with armour that adds `healthMax`). The formula, the caps and the constants (`0x5d0830` 4.0, `0x5d0840` 100.0, `0x5d0858` 1.0, `0x5d0868` 30.0, `0x5d0870` 0.25, `0x5d0878` 5000.0,
+  `0x5d0880` 25.0, `0x5d0888` 256.0, 1.1^x at `0x5127d2`, log base 1.1 at `0x5127f2`) match `derived_vitals`. The original is like this: the foes' 500-1,200 HP against 160 HP is the game's own scale (defence and
+  absorption carry the heroes).
+* Kill credit and the school (`FUN_00512fcb`, `0x512fcb`-`0x513125`): `spell = victim+0x48` (the spell number of the killing blow, written with `victim+0x40` by the spell carriers, `0x5174e6` / `0x517a21` / `0x5187e6` /
+  `0x51a525`, 0 on the melee path of a non-mage). A spell kill by a **non-mage returns at once** (no credit, no repeat-list entry, `0x512fe0`-`0x512fee`); a mage's kill pays `0.5 xp` into the **sphere of that
+  spell** (`0x513005`-`0x51301f`: spell record `+8`, the sphere); after a weapon blow the school is 0 and the mage earns nothing, the list still advances. Engine: `Unit.last_spell`, `xp.kill_credit` (the engine paid a
+  mage nothing from spell kills before; fixed, `tests/test_engine_death.py`).
+
 ## 4. XP sources
 
 All awards end in **`FUN_005128cb`**, vtable slot `0x64` (the exe's slot map: `0x58` recompute, `0x64` award, `0x68` kill credit
