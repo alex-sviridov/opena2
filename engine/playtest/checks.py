@@ -21,10 +21,9 @@ QUIRKS = {}
 # A unit that was teleported (the Teleport spell, a Teleport cell record, instant 27) keeps its dynamic hop list: `FUN_0055a96c` moves it and stands it (`FUN_0056dba1`), nothing there
 # clears the list at `+0x1e4`, and `FUN_00555c7e` (CONFIRMED asm 0x555c85-0x555cd1) reads the head cell without an adjacency test: it stamps that cell (`FUN_0055be86`), turns to it and
 # walks one cell in the facing direction.  So after a teleport the first step records a target cell far from its start, which `World.check_consistency` reports as "step ... is not one
-# cell".  The engine does what the exe does (simulation.md 11.2c); the check excepts a unit that jumped more than JUMP cells between two checks until its step has ended.
-JUMP = 3
-JUMP_KEEP = 4096
-STEP_FINDING = re.compile(r"unit (0x[0-9a-f]+): step .* is not one cell")
+# cell".  The engine does what the exe does (simulation.md 11.2c); the check excepts a step whose target is a hop-list head that has lain unused through two checks (a list that
+# a step would have consumed within 14-18 ticks), the mark of a list made before the unit stood where it stands.
+STEP_FINDING = re.compile(r"unit (0x[0-9a-f]+): step \(\d+, \d+\) -> \((\d+), (\d+)\) is not one cell")
 
 
 class LogCapture(logging.Handler):
@@ -82,8 +81,8 @@ class Checks:
         self._kills = self._kill_count(world)
         self._explored = self._explored_count(world)
         self.goals = 0
-        self._cells = {}                    # unit id -> its cell at the last check
-        self._jumped = {}                   # unit id -> [tick of the jump, a step seen since]: the units teleported since their last step ended
+        self._heads = {}                    # unit id -> the head of its idle hop list at the last check
+        self._stale = {}                    # unit id -> that head once it has lain there through two checks
 
     # --- progress and stuck ------------------------------------------------------------------------------------------------------------------------
 
@@ -114,24 +113,22 @@ class Checks:
 
     # --- invariants --------------------------------------------------------------------------------------------------------------------------------
 
-    def _jumps(self, world):
-        """Teleports show as a jump of more than `JUMP` cells between two checks (a walker does not cover them in 16 ticks).  The flag stays until a step has been seen to end (the stale
-        hop list is used at the next step start, which may be much later) or `JUMP_KEEP` ticks have passed."""
+    def _lists(self, world):
+        """The hop-list heads of the idle units: one seen at two checks in a row (nothing stepped between) is stale."""
         for u in world.units.values():
-            was = self._cells.get(u.id)
-            if was is not None and max(abs(u.x - was[0]), abs(u.y - was[1])) > JUMP:
-                self._jumped[u.id] = [world.tick, False]
-            f = self._jumped.get(u.id)
-            if f is not None:
-                if u.mover.step_target is not None:
-                    f[1] = True
-                elif f[1] or world.tick - f[0] > JUMP_KEEP:
-                    del self._jumped[u.id]
-            self._cells[u.id] = (u.x, u.y)
+            head = tuple(u.path[0]) if u.path and u.mover.step_target is None else None
+            if head is None:
+                self._heads.pop(u.id, None)
+                if u.mover.step_target is None:
+                    self._stale.pop(u.id, None)
+            else:
+                if self._heads.get(u.id) == head:
+                    self._stale[u.id] = head
+                self._heads[u.id] = head
 
     def run(self, world):
         self.progress()
-        self._jumps(world)
+        self._lists(world)
         out = []
         for name, detail in self.findings(world):
             if name not in self.reported and name not in QUIRKS:
@@ -155,7 +152,7 @@ class Checks:
                 yield "bounds: money negative", "player %d money %d" % (p.id, p.money)
         for problem in w.check_consistency():
             m = STEP_FINDING.match(problem)
-            if m and int(m.group(1), 16) in self._jumped:
+            if m and self._stale.get(int(m.group(1), 16)) == (int(m.group(2)), int(m.group(3))):
                 continue                                                    # QUIRK above: the stale hop list of a teleported unit
             yield "consistency: " + plain(problem), problem
         seen = {}

@@ -6,12 +6,14 @@ it never writes to the world and never draws from `World.rng` (its dice are its 
 
 Rules, per unit, first match wins, every `PERIOD` ticks (design 2):
   1. heal or retreat: a hero below `LOW` of its hit points drinks a healing potion, a healer of the party casts Heal on it, a unit below `FLEE` with a foe near
-     walks back to where the party started; a quiet party rests while a hero is below `REST`.
-  2. fight: the visible foes at war with the party, within `FIGHT` cells of the unit; the nearest one, the group's choice first.
+     (and friends to cover it) walks back to where the party started; a quiet party rests while a hero is below `REST`.
+  2. fight: the visible foes at war with the party within `FIGHT` cells of a unit that the attack matrix lets it hit (a mage selects its best damage spell once, Ctrl+A,
+     so it can reach flyers); one target for the group, the nearest; a foe that loses nothing for `FUTILE` ticks is left alone; a frail unit stays out of the melee.
   3. loot: a hero picks up an explored sack within `LOOT` cells when no foe is near.
-  4. go to the goal together (`Goal.kind`: kill, reach, bring, take a sack, carry an item, use a switch).
-  5. explore when the goal does not come closer (`STALL` ticks): the nearest cell of the border of the explored area, leaning towards the goal.
-A goal kind the bot has no orders for ends the run as `stuck` and names the check (`Bot.stuck`)."""
+  4. go to the goal together (`Goal.kind`: kill, reach, bring, take a sack, carry an item, use a switch, heal a hurt unit); a goal that needs an item follows the triggers
+     that give it (`goals.givers`), hands it from hero to hero by drop and pick-up, and looks round when nothing is known; while others fight the party waits.
+  5. explore when the goal does not come closer (`STALL` ticks): the border of the explored area, nearest first, leaning towards the goal and towards unexplored stretches.
+A goal kind the bot has no orders for ends the run as `stuck` and names the check (`Bot.stuck`).  The dice (`self.rng`) are the bot's own; no rule rolls them yet."""
 
 import random
 
