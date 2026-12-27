@@ -404,7 +404,8 @@ def _playtest(a, parser):
         names = a.maps.split(",") if a.maps else [os.path.basename(p).rsplit(".", 1)[0] for p in campaign_maps(a.install)]
         out = a.out or os.path.join("out", "playtest", time.strftime("%Y%m%d-%H%M%S"))
         jobs = [(n, seed) for n in names for seed in range(1, a.seeds + 1)]
-        meta = {"player": "monkey" if a.monkey else "bot", "immortal": a.immortal, "ticks": a.ticks, "maps": names, "seeds": a.seeds, "timeout": a.timeout, "install": a.install}
+        meta = {"player": "monkey" if a.monkey else "bot", "immortal": a.immortal, "ticks": a.ticks, "maps": names, "seeds": a.seeds, "timeout": a.timeout, "install": a.install,
+                "party": a.party}
     os.makedirs(os.path.join(out, "sessions"), exist_ok=True)
     print("playtest: %d runs, %d ticks, %d jobs -> %s" % (len(jobs), meta["ticks"], a.jobs, out), flush=True)
     done = []
@@ -414,8 +415,14 @@ def _playtest(a, parser):
         runner.write_results(os.path.join(out, "results.json"), meta, done)          # after every run: an interrupted batch keeps its results
         print("  [%d/%d] map %-4s seed %d %-6s tick %-6d %5.1f s %s" % (len(done), len(jobs), r.map, r.seed, r.outcome, r.tick, r.seconds,
                                                                    "; ".join(sorted({n for n, _, _ in r.findings}))[:100]), flush=True)
+    party = meta.get("party", "fresh")
+    if party == "fit":                                   # the fitted parties are built once, before the workers fork (engine/playtest/party.py)
+        from engine.playtest import party as fitted
+        t0 = time.time()
+        fitted.prepare(sorted({seed for _, seed in jobs}), meta.get("install"))
+        print("playtest: fitted parties built in %.1f s" % (time.time() - t0), flush=True)
     results = runner.run_many(jobs, a.jobs, meta["timeout"], progress, ticks=meta["ticks"], player=meta["player"], immortal=meta["immortal"],
-                              out=os.path.join(out, "sessions"), install=meta.get("install"))
+                              out=os.path.join(out, "sessions"), install=meta.get("install"), party="" if party == "fresh" else party)
     runner.write_results(os.path.join(out, "results.json"), meta, results)
     text = runner.table(results)
     bad = [r for r in results if r.session]
@@ -645,6 +652,8 @@ def build_parser():
     pt.add_argument("--seeds", type=int, default=3, help="seeds 1..N per map (default 3)")
     pt.add_argument("--monkey", action="store_true", help="the player is the monkey (seeded random valid commands of every class but Cheat); without it the bot plays the goals of the script")
     pt.add_argument("--immortal", action="store_true", help="the party is refilled to full HP every tick (the objective run's oracle): separates a lost fight from an impossible mission")
+    pt.add_argument("--party", choices=("fresh", "fit"), default="fresh", help="the party the map starts with: fresh (a new hero, like `play`) or fit = the party a player would bring (the campaign chained up to the map, "
+                    "XP and gold as an upper bound, gear bought in the open towns; engine/playtest/party.py, design 9)")
     pt.add_argument("--ticks", type=int, default=20000, help="tick limit of a run (default 20000 = 21 min of game time at speed 4)")
     pt.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="runs in parallel (default: the cores)")
     pt.add_argument("--timeout", type=float, default=900.0, help="seconds a run may take before it is killed and counted as a hang (default 900)")

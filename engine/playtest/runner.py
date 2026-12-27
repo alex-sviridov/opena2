@@ -41,6 +41,7 @@ class Result:
     immortal: bool = False
     note: str = ""                                                 # why a stuck bot stood still: the goal it has no orders for
     deaths: int = 0                                                # heroes of the party dead at the end of the run (the baseline's last column)
+    party: str = ""                                                # "fit": the map started with the party of `playtest/party.py` ("" = the fresh party of `play`)
 
     @property
     def signature(self):
@@ -75,21 +76,26 @@ def make_player(kind, seed):
     raise ValueError("no player %r (monkey or bot)" % kind)
 
 
-def run_one(name, seed, ticks=DEFAULT_TICKS, player="monkey", immortal=False, out=None, install=None, fork_every=FORK_EVERY, keep=False):
-    """Play one map; returns a `Result`.  `out`: the directory the session of a failed run is kept in (`<map>-<seed>`); None = no session files kept."""
+def run_one(name, seed, ticks=DEFAULT_TICKS, player="monkey", immortal=False, out=None, install=None, fork_every=FORK_EVERY, keep=False, party=""):
+    """Play one map; returns a `Result`.  `out`: the directory the session of a failed run is kept in (`<map>-<seed>`); None = no session files kept.  `party` "fit": the map starts
+    with the fitted party (`playtest/party.py`; the session keeps the world as `start.sav`, so a replay needs no party code)."""
     t0 = time.perf_counter()
-    res = Result(str(name), seed, player=player, immortal=immortal)
+    res = Result(str(name), seed, player=player, immortal=immortal, party=party or "")
     directory = os.path.join(out, "%s-%d" % (name, seed)) if out else None
     rec = None
     try:
-        world, _ = session.build_game(name, install, seed=seed, vision=True)
+        if party == "fit":
+            from engine.playtest import party as fitted
+            world = fitted.build_fit(name, seed, install)[0]
+        else:
+            world, _ = session.build_game(name, install, seed=seed, vision=True)
         sim = make_sim(world, immortal)
         who = make_player(player, seed)
         checks = K.Checks(world)
         if directory:
-            rec = session.Recorder(directory, name, seed, world.difficulty, marks=True)
+            rec = session.Recorder(directory, name, seed, world.difficulty, marks=True, resumed=party == "fit")
             os.makedirs(directory, exist_ok=True)
-            rec.header.update(player=player, immortal=immortal)
+            rec.header.update(player=player, immortal=immortal, party=party or "fresh")
             rec.start_logging()
         else:
             rec = None
@@ -273,6 +279,9 @@ BASELINE_HEAD = ["map", "seed", "mode", "result", "tick", "hero_deaths"]
 
 
 def mode_of(r):
+    """The baseline's mode column: normal, immortal, and with the fitted party fit, fit-immortal (the old rows keep their two values)."""
+    if r.party == "fit":
+        return "fit-immortal" if r.immortal else "fit"
     return "immortal" if r.immortal else "normal"
 
 
@@ -354,7 +363,7 @@ def results_dict(meta, results, known=None):
     groups = defaultdict(list)
     for r in results:
         sig = r.signature
-        runs.append({"map": r.map, "seed": r.seed, "player": r.player, "immortal": r.immortal, "result": r.outcome, "tick": r.tick, "seconds": round(r.seconds, 1),
+        runs.append({"map": r.map, "seed": r.seed, "player": r.player, "immortal": r.immortal, "party": r.party or "fresh", "result": r.outcome, "tick": r.tick, "seconds": round(r.seconds, 1),
                      "failure": is_failure(r), "signature": sig, "known": bool(sig) and is_known(sig, r.map, known), "session": r.session, "replay_command": r.replay_command,
                      "replay_verify": r.replay, "detail": r.findings[0][1] if r.findings else r.note, "tick_of_finding": r.findings[0][2] if r.findings else None,
                      "signatures": sorted({n for n, _, _ in r.findings})})
