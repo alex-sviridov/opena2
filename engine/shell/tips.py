@@ -123,7 +123,6 @@ class DollTips(Tips):
     def template_item(self, template, slot):
         """What a unit without a state wears in the equipment slot index `slot`: the item of its template's equipment strings, None for none."""
         from engine import inn
-        from engine.sim import combatstats
         from engine.ui import info
         r = info.equipped_items(SimpleNamespace(item_table=self.tip_table()), inn._unit_of(template)).get(slot + 1)
-        return saves.Item(combatstats.item_code(r), 1) if r is not None else None
+        return saves.Item(info.gear_mod_code(r), 1) if r is not None else None
