@@ -105,7 +105,7 @@ for the to-hit and the damage per swing against the foes (defence, absorption, r
 | 110 (seed 2) | kill Urd | see `docs/playtest-known.md`: a lone fighter cannot hurt Urd (absorption 39 against 13-20) and cannot out-damage three healing knights; the 10 mages of the winner of the druids / knights war are the army, and in seed 2 the war stalls | LIMIT OF THE FRESH PARTY (+ a QUIRK of the AI: sight and squad radius leave the last knight alone) | seed 2 stuck, seed 1 won |
 | 71 | kill the four ogre groups | known list: ogres 512 HP, defence 210, a fighter does 0.10 damage a swing; the squirrels are hostile, the defeat triggers watch them, `--immortal` makes them a wall | LIMIT OF THE FRESH PARTY (+ an artifact of the oracle's guard) | stuck |
 
-Engine bug found on the way: the same fix changes two campaign maps the player will meet: **map 32** (the swordsman now walks to (71, 13) once the brigands are down to two, as the script
+Engine bug found on the way (completed after the first report: every writer of the Brain mode byte replaces the whole mode, table in simulation 11.2d): the same fix changes two campaign maps the player will meet: **map 32** (the swordsman now walks to (71, 13) once the brigands are down to two, as the script
 orders: the lone fighter must catch him, "we are late" otherwise: 3 of 8 seeds are won, was 7 of 8 with the unwalking swordsman) and **map 85** (a squad of owner 5 starts walking at tick 358: the
 fresh party dies at tick ~1,100, normal mode 0 of 2, was 2 of 2).
 
@@ -116,5 +116,5 @@ triggers; the trace is debug data that a save does not keep, so a bot that resum
 worked on again; the run goes on, it is not wrong, only slower).
 
 Numbers (`docs/playtest-baseline.csv`, 2 seeds, 40,000 ticks): `--immortal` 63 of 92 runs won (was 55), normal 3 of 92 (map 10 twice, map 32 once; was 6). Against the old baseline two immortal runs
-are won no more: 91 seed 1 (35,256 ticks of 40,000: the walk is slower, no failure) and 92 seed 1 (the druids turn hostile at tick 16,455 and the "Druids attacked" trigger fails the mission; a
+are won no more: 91 seed 1 (35,256 ticks of 40,000: the walk is slower, no failure) and 92 seed 1 (at tick 16,439 a druid's own area spell hits a hero, `declare_war` sets the druids' war bit, and the "Druids attacked" trigger fails the mission; the party stood in the line of fire of the druids' fight with the necromancers; a
 different course of the same fight decides it). The stuck detector reads "a kill, a new explored cell, a goal change or a foe hurt deeper than ever before".
