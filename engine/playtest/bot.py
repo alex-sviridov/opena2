@@ -1,0 +1,414 @@
+"""The bot: a goal and the world turned into orders (playtest design 2).  Interface of a player: `commands(world) -> list`, called every tick.
+
+It plays like a person who read the briefing: the goal comes from the script (`playtest/goals.py`, the same backward search the objective run uses), the foes it
+fights are the ones in sight (the fog; the position of a goal's target is a hint of the briefing and never an attack decision), and it only gives orders:
+it never writes to the world and never draws from `World.rng` (its dice are its own `random.Random`, seeded by the run).
+
+Rules, per unit, first match wins, every `PERIOD` ticks (design 2):
+  1. heal or retreat: a hero below `LOW` of its hit points drinks a healing potion, a healer of the party casts Heal on it, a unit below `FLEE` with a foe near
+     walks back to where the party started; a quiet party rests while a hero is below `REST`.
+  2. fight: the visible foes at war with the party, within `FIGHT` cells of the unit; the nearest one, the group's choice first.
+  3. loot: a hero picks up an explored sack within `LOOT` cells when no foe is near.
+  4. go to the goal together (`Goal.kind`: kill, reach, bring, take a sack, carry an item, use a switch).
+  5. explore when the goal does not come closer (`STALL` ticks): the nearest cell of the border of the explored area, leaning towards the goal.
+A goal kind the bot has no orders for ends the run as `stuck` and names the check (`Bot.stuck`)."""
+
+import random
+
+import numpy as np
+
+from allods2 import vision as V
+from allods2.formats.itemdefs import SPECIAL
+from engine.playtest import goals as G
+from engine.sim import commands as C
+from engine.sim import gear, spells, triggers as T
+from engine.world import DEAD
+
+PERIOD = 8                      # ticks between two decisions (the monkey acts every 8 ticks too)
+LOW = 0.40                      # fraction of the maximum: a hero below it is healed
+FLEE = 0.25                     # a unit below it with a foe near walks back
+REST = 0.50                     # a quiet party waits while a hero is below it ...
+REST_DONE = 0.80                # ... until all heroes are above this
+REST_MAX = 640                  # ticks one rest may last (regeneration may be slow, a goal must go on)
+FIGHT = 14                      # cells: foes this near a unit are fought
+NEAR = 8                        # cells: a foe this near a fleeing unit counts
+LOOT = 16                       # cells: sacks this near a hero are picked up when quiet
+QUIET = 20                      # cells: no foe in sight within this distance of the party = quiet
+STALL = 192                     # ticks without a closer approach to the goal before the party explores
+EXPLORE_MAX = 480               # ticks one exploring walk may take
+TRIES = 3                       # orders for one sack before it is left
+FUTILE = 192                    # ticks on one foe without taking a point off it: it is left alone for IGNORE ticks
+IGNORE = 1600
+ORDER_AGE = 24                  # ticks an order counts as running although the unit does not show it yet
+HEAL_SPELL = 24                 # spelldefs.HEAL
+
+
+def cheb(ax, ay, bx, by):
+    return max(abs(ax - bx), abs(ay - by))
+
+
+class Bot:
+    def __init__(self, seed, player_id=1, period=PERIOD):
+        self.rng = random.Random(seed * 1000003 + 29)
+        self.pid, self.period = player_id, period
+        self.stuck = ""                 # set when the goal asks for something the bot has no orders for: names the check
+        self.goal_events = 0            # counts the changes of the goal (the runner tells the stuck detector)
+        self._goal_key = None
+        self.home = None                # where the party started
+        self.dest = {}                  # unit id -> the cell of its last move order of this bot
+        self.issued = {}                # unit id -> (order key, tick): an order starts at the next group pass (tick & 15 == 6), so it is not repeated before that
+        self.tries = {}                 # sack id or goal cell -> orders given
+        self.resting = None             # tick the rest began
+        self.rest_off = 0               # no rest before this tick (the last one ran its time out)
+        self.best = None                # (distance, tick): the closest approach to the goal cell
+        self.explore_to = None          # (cell, tick) of the walk the party was sent on
+        self.visited = set()            # explore targets already given
+        self.last_use = -999
+        self.engaged = {}               # foe id -> (tick, hit points) when the party began on it: a foe that loses nothing in FUTILE ticks cannot be reached
+        self.ignore = {}                # foe id -> tick until which it is left alone
+        self.log = []                   # (tick, rule, text): why the bot did what it did
+
+    # --- what the bot sees ------------------------------------------------------------------------------------------------------------------------
+
+    def party(self, world):
+        return [u for u in world.units.values() if u.owner == self.pid and u.hp > 0 and u.state != DEAD]
+
+    def seen(self, world, u):
+        """A unit is in sight: its own and allied ones always, a foreign one when a tile of its cell is lit (`vision.cell_in_sight`); without fog everything is."""
+        return world.fog is None or world.shares_view(u.owner) or V.cell_in_sight(world.fog, u.x, u.y)
+
+    def explored(self, world, x, y):
+        return world.fog is None or V.tiles_or(world.fog, x, y) & V.EXPLORED != 0
+
+    def at_war(self, world, owner):
+        p = world.players.get(self.pid)
+        return p is not None and 0 < owner <= len(p.relations) and bool(p.relations[owner - 1] & 1)
+
+    def foes(self, world):
+        """The living units at war with the player that are in sight."""
+        return [u for u in world.units.values() if u.owner != self.pid and u.hp > 0 and u.state != DEAD and self.at_war(world, u.owner) and self.seen(world, u)
+                and self.ignore.get(u.id, 0) <= world.tick]
+
+    def recent(self, world, u, key):
+        """The bot gave this unit the same order a moment ago (a new order every 8 ticks would restart it before the group pass lets it begin)."""
+        k = self.issued.get(u.id)
+        return k is not None and k[0] == key and world.tick - k[1] < ORDER_AGE
+
+    def give(self, world, units, key):
+        for u in units:
+            self.issued[u.id] = (key, world.tick)
+
+    @staticmethod
+    def busy(u):
+        return bool(u.mode_go or u.mode_attack or u.mode_cast or u.mode_cell or u.mode_loot or u.mode_pick or u.mode_use or u.mode_follow)
+
+    @staticmethod
+    def frac(u):
+        return u.hp / u.hp_max if u.hp_max > 0 else 1.0
+
+    def say(self, world, rule, text):
+        if len(self.log) < 4000:
+            self.log.append((world.tick, rule, text))
+
+    # --- the decision -----------------------------------------------------------------------------------------------------------------------------
+
+    def commands(self, world):
+        if world.tick % self.period:
+            return []
+        party = self.party(world)
+        if not party:
+            return []
+        if self.home is None:
+            self.home = (party[0].x, party[0].y)
+        free = {u.id: u for u in party}
+        foes = self.foes(world)
+        out = []
+        for rule in (self.rule_heal, self.rule_fight, self.rule_loot, self.rule_goal):
+            out += rule(world, party, free, foes)
+            if not free:
+                break
+        return out
+
+    # --- 1. heal or retreat -----------------------------------------------------------------------------------------------------------------------
+
+    def potion(self, world, u):
+        """The pack index of the best healing potion of a hero, or None."""
+        best = None
+        for i, it in enumerate(u.pack):
+            r = gear.resolve(world.item_table, it)
+            if r is None or r.defn.kind != SPECIAL or r.defn.subtype != gear.POTION:
+                continue
+            heal = sum(e.value for e in r.effects if e.kind == gear.K_HEAL_HP)
+            if heal > 0 and (best is None or heal > best[0]):
+                best = (heal, i)
+        return best[1] if best else None
+
+    def rule_heal(self, world, party, free, foes):
+        out = []
+        heroes = [u for u in party if u.human]
+        sp = world.spell_table.get(HEAL_SPELL) if world.spell_table is not None else None
+        for u in sorted(heroes, key=self.frac):
+            if self.frac(u) >= LOW:
+                continue
+            i = self.potion(world, u)
+            if i is not None and u.id in free:
+                out.append(C.MoveItem(self.pid, u.id, gear.KIND_PACK, gear.KIND_SLOT, i, i, 1))
+                self.say(world, "heal", "unit %#x drinks pack %d" % (u.id, i))
+                continue
+            for h in party:
+                if sp is not None and h.id in free and not h.mode_cast and h.cast is None and spells.known_mask(h) >> HEAL_SPELL & 1 and h.mana >= sp.mana_cost \
+                        and cheb(h.x, h.y, u.x, u.y) <= 8:
+                    out.append(C.CastSpell(self.pid, (h.id,), HEAL_SPELL, target_id=u.id))
+                    free.pop(h.id)
+                    self.say(world, "heal", "unit %#x casts Heal on %#x" % (h.id, u.id))
+                    break
+        for u in list(free.values()):
+            if self.frac(u) < FLEE and any(cheb(f.x, f.y, u.x, u.y) <= NEAR for f in foes):
+                if self.dest.get(u.id) != self.home and (u.x, u.y) != self.home:
+                    out.append(C.MoveUnits(self.pid, (u.id,), self.home))
+                    self.dest[u.id] = self.home
+                    self.say(world, "retreat", "unit %#x walks home" % u.id)
+                free.pop(u.id)
+        if self.resting is None:
+            if not foes and heroes and world.tick >= self.rest_off and any(self.frac(h) < REST for h in heroes):
+                self.resting = world.tick
+                self.say(world, "rest", "the party rests")
+        elif foes or all(self.frac(h) >= REST_DONE for h in heroes):
+            self.resting = None
+        elif world.tick - self.resting >= REST_MAX:
+            self.resting, self.rest_off = None, world.tick + 2 * REST_MAX
+        if self.resting is not None:
+            out += [C.Stop(self.pid, (u.id,)) for u in free.values() if self.busy(u)]
+            free.clear()
+        return out
+
+    # --- 2. fight ---------------------------------------------------------------------------------------------------------------------------------
+
+    def rule_fight(self, world, party, free, foes):
+        if not foes:
+            return []
+        centre = (sum(u.x for u in party) // len(party), sum(u.y for u in party) // len(party))
+        targeted = {}
+        for u in party:
+            if u.mode_attack and u.target is not None:
+                targeted[u.target] = targeted.get(u.target, 0) + 1
+        for f in foes:                                      # a foe the party fought for a long time without hurting it is out of reach (a wall, water): leave it
+            t0, hp0 = self.engaged.get(f.id, (None, 0))
+            if f.hp < hp0 or t0 is None:
+                self.engaged[f.id] = (world.tick, f.hp)
+            elif world.tick - t0 >= FUTILE and any(u.target == f.id or self.issued.get(u.id, (0,))[0] == ("attack", f.id) for u in party):
+                self.ignore[f.id] = world.tick + IGNORE
+                self.engaged.pop(f.id)
+                self.say(world, "fight", "foe %#x cannot be hurt: left alone" % f.id)
+                foes = [x for x in foes if x is not f]
+        mine = {}
+        for u in sorted(free.values(), key=lambda u: u.id):
+            near = [f for f in foes if cheb(f.x, f.y, u.x, u.y) <= FIGHT]
+            if not near:
+                continue
+            free.pop(u.id)
+            if any(f.id == u.target and u.mode_attack or self.recent(world, u, ("attack", f.id)) for f in near):
+                continue                                   # already on a foe in sight
+            f = min(near, key=lambda f: (cheb(f.x, f.y, u.x, u.y) - 3 * (targeted.get(f.id, 0) > 0), cheb(f.x, f.y, *centre), f.id))
+            mine.setdefault(f.id, []).append(u.id)
+            targeted[f.id] = targeted.get(f.id, 0) + 1
+        out = []
+        for tid, ids in sorted(mine.items()):
+            out.append(C.AttackUnit(self.pid, tuple(ids), tid))
+            self.give(world, [world.units[i] for i in ids], ("attack", tid))
+            self.say(world, "fight", "units %s attack %#x" % (",".join("%#x" % i for i in ids), tid))
+        return out
+
+    # --- 3. loot ----------------------------------------------------------------------------------------------------------------------------------
+
+    def rule_loot(self, world, party, free, foes):
+        if any(cheb(f.x, f.y, u.x, u.y) <= QUIET for f in foes for u in party):
+            return []
+        out = []
+        for u in sorted((u for u in free.values() if u.human and not self.busy(u)), key=lambda u: u.id):
+            if self.recent(world, u, ("loot",)):
+                continue
+            piles = [p for p in world.items.values() if self.tries.get(p.id, 0) < TRIES and cheb(p.x, p.y, u.x, u.y) <= LOOT and (p.gold or p.codes)
+                     and self.explored(world, p.x, p.y)]
+            if piles:
+                p = min(piles, key=lambda p: (cheb(p.x, p.y, u.x, u.y), p.id))
+                self.tries[p.id] = self.tries.get(p.id, 0) + 1
+                out.append(C.PickUp(self.pid, (u.id,), (p.x, p.y)))
+                self.give(world, [u], ("loot",))
+                free.pop(u.id)
+                self.say(world, "loot", "unit %#x takes the sack at (%d, %d)" % (u.id, p.x, p.y))
+        return out
+
+    # --- 4. the goal ------------------------------------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def reach(g, strict=False):
+        """The largest distance d with the pair holding for every distance 0..d (-1: not even 0 does)."""
+        d = -1
+        while d < 255 and g.pred(d + 1):
+            d += 1
+        return d
+
+    def plan(self, world, g, party):
+        """What one goal asks of the player: `{"attack": [units], "cell": (x, y), "ok": distance that is close enough, "pickup": cell, "use": object id,
+        "carrier": hero}`, or `{"unsupported": text}`."""
+        script, c, n, k = world.script, g.check, g.check.nums, g.kind
+        mine = {u.id for u in party}
+        if k in ("kill_group", "kill_player"):
+            live = c.group.live() if k == "kill_group" else [m for m in T._units_of(world, script, c.player.id) if m.state != DEAD and m.hp > 0]
+            if not any(g.pred(len(live) - j) for j in range(1, len(live) + 1)):
+                return {"unsupported": "no number of kills makes it hold"}
+            return {"attack": [m for m in live if m.id not in script.phased]}
+        if k == "kill_unit":
+            return {"attack": [c.unit] if g.pred(0) else []}
+        if k == "take_sack":
+            cell = (n[0] & 0xFF, n[1] & 0xFF)
+            return {"cell": cell, "pickup": cell} if g.pred(0) else {"unsupported": "the check wants a sack on the cell"}
+        if k in ("reach_point", "reach_point_any", "reach_area", "reach_cell", "carry_item_to"):
+            if k == "carry_item_to" and not T._has_item(c.unit, c.item):
+                return self.plan_item(world, g, party)
+            cell = ((n[0] + n[2]) // 2, (n[1] + n[3]) // 2) if k == "reach_area" else (n[1], n[2]) if k == "reach_cell" else (n[0], n[1])
+            ok = 0 if k in ("reach_area", "reach_cell") else self.reach(g)
+            return {"cell": (cell[0] & 0xFF, cell[1] & 0xFF), "ok": ok} if ok >= 0 else {"unsupported": "distance 0 does not satisfy the pair"}
+        if k == "bring_unit":
+            ok = self.reach(g)
+            if ok < 0:
+                return {"unsupported": "distance 0 does not satisfy the pair"}
+            far = c.second if c.unit.id in mine else c.unit
+            return {"cell": (far.x, far.y), "ok": max(ok, 1)}
+        if k == "carry_item":
+            return self.plan_item(world, g, party)
+        if k == "switch":
+            return {"cell": (c.building.x, c.building.y), "ok": 1, "use": c.building.id}
+        return {"unsupported": "no orders for %s" % g.name}
+
+    def plan_item(self, world, g, party):
+        """A quest item the pack of a unit has to hold: a sack on the ground that has it (explored), else the unit that carries it."""
+        c = g.check
+        if c.unit.id not in {u.id for u in party}:
+            return {"unsupported": "the item is for a unit the player does not command"}
+        for p in world.items.values():
+            if c.item in [code & 0xFFFF for code in p.codes] and self.explored(world, p.x, p.y):
+                return {"cell": (p.x, p.y), "pickup": (p.x, p.y), "carrier": c.unit}
+        holders = [u for u in world.units.values() if u.owner != self.pid and u.hp > 0 and u.state != DEAD and c.item in [k & 0xFFFF for k in u.carried]]
+        return {"attack": holders} if holders else {"unsupported": "no sack and no carrier of item %#x is known" % c.item}
+
+    def rule_goal(self, world, party, free, foes):
+        script = world.script
+        if script is None:
+            return self.rule_explore(world, party, free, None)
+        t, goals, _ = G.next_goals(world, script)
+        key = (t.position, tuple(g.pair for g in goals)) if t is not None else None
+        if key != self._goal_key:
+            self._goal_key, self.goal_events = key, self.goal_events + 1
+            self.best = self.explore_to = None
+            self.say(world, "goal", "%s" % ("; ".join(g.name for g in goals) or "none"))
+        unsupported = []
+        for g in goals:
+            p = self.plan(world, g, party)
+            if "unsupported" in p:
+                unsupported.append("%s: %s" % (g.name, p["unsupported"]))
+                continue
+            out = self.act(world, party, free, foes, p)
+            if out is not None:
+                return out
+        if unsupported and not self.stuck:
+            self.stuck = "; ".join(unsupported)
+            self.say(world, "stuck", self.stuck)
+        return self.rule_explore(world, party, free, None)
+
+    def act(self, world, party, free, foes, p):
+        """Orders for the free units towards one goal; None when the goal gives nothing to do (its targets are gone)."""
+        out = []
+        units = [free[i] for i in sorted(free)]
+        cell = p.get("cell")
+        if "attack" in p:
+            targets = [m for m in p["attack"] if m.state != DEAD]          # a body at HP 0..-9 is still a target the script counts (combat.md 12.1: it is removed at HP <= -10)
+            if not targets or not units:
+                return None
+            ref = (sum(u.x for u in units) // len(units), sum(u.y for u in units) // len(units))
+            targets.sort(key=lambda m: (cheb(m.x, m.y, *ref), m.id))
+            seen = [m for m in targets if self.seen(world, m)]
+            if seen:
+                m = seen[0]
+                idle = [u for u in units if not (u.mode_attack and u.target == m.id or self.recent(world, u, ("attack", m.id)))]
+                if idle:
+                    out.append(C.AttackUnit(self.pid, tuple(u.id for u in idle), m.id))
+                    self.give(world, idle, ("attack", m.id))
+                    self.say(world, "goal", "attack the goal target %#x" % m.id)
+                free.clear()
+                return out
+            cell = (targets[0].x, targets[0].y)               # the briefing's hint where the target is; it is attacked when it is in sight
+        if cell is None or not units:
+            return None
+        hero = p.get("carrier") or next((u for u in units if u.human), None)
+        if "pickup" in p and hero is not None and hero.id in free and not self.busy(hero) and world.items_at(*cell) and self.tries.get(cell, 0) < TRIES:
+            self.tries[cell] = self.tries.get(cell, 0) + 1
+            free.pop(hero.id)
+            self.say(world, "goal", "unit %#x takes the sack at %s" % (hero.id, cell))
+            return [C.PickUp(self.pid, (hero.id,), cell)]
+        if "use" in p and hero is not None and hero.id in free and cheb(hero.x, hero.y, *cell) <= 4 and not self.busy(hero) and world.tick - self.last_use >= 64:
+            self.last_use = world.tick
+            free.pop(hero.id)
+            self.say(world, "goal", "unit %#x uses object %d" % (hero.id, p["use"]))
+            return [C.UseStructure(self.pid, (hero.id,), p["use"])]
+        far = min(cheb(u.x, u.y, *cell) for u in party)
+        if self.best is None or far < self.best[0]:
+            self.best = (far, world.tick)
+        elif world.tick - self.best[1] >= STALL and not foes:
+            return self.rule_explore(world, party, free, cell)
+        if self.explore_to is not None and world.tick - self.explore_to[1] < EXPLORE_MAX and any(self.busy(u) for u in units):
+            free.clear()
+            return []
+        ok = p.get("ok", 1)
+        go = [u for u in units if cheb(u.x, u.y, *cell) > ok or "attack" in p]
+        new = [u for u in go if not self.recent(world, u, ("move", cell)) and (self.dest.get(u.id) != cell or not self.busy(u))]
+        if new:
+            out.append(C.MoveUnits(self.pid, tuple(u.id for u in new), cell))
+            self.give(world, new, ("move", cell))
+            for u in new:
+                self.dest[u.id] = cell
+            self.say(world, "goal", "units %s go to %s" % (",".join("%#x" % u.id for u in new), cell))
+        for u in go:
+            free.pop(u.id)
+        return out
+
+    # --- 5. explore -------------------------------------------------------------------------------------------------------------------------------
+
+    def rule_explore(self, world, party, free, toward):
+        """The nearest cell of the border of the explored area (leaning towards `toward`, the goal cell, when there is one); the free units walk there."""
+        units = [free[i] for i in sorted(free)]
+        if not units or world.fog is None:
+            return []
+        if self.explore_to is not None and world.tick - self.explore_to[1] < EXPLORE_MAX and any(self.busy(u) for u in units):
+            free.clear()
+            return []
+        known = (world.fog & V.EXPLORED) != 0
+        walk = world.walkable(1)
+        edge = np.zeros_like(known)
+        edge[1:-1, 1:-1] = known[1:-1, 1:-1] & ~(known[:-2, 1:-1] & known[2:, 1:-1] & known[1:-1, :-2] & known[1:-1, 2:]) & walk[1:-1, 1:-1]
+        ys, xs = np.nonzero(edge)
+        if not len(xs):
+            return []
+        cx, cy = sum(u.x for u in units) // len(units), sum(u.y for u in units) // len(units)
+        cost = np.maximum(np.abs(xs - cx), np.abs(ys - cy)).astype(np.int64)
+        if toward is not None:
+            cost = cost + np.maximum(np.abs(xs - toward[0]), np.abs(ys - toward[1]))
+        cell = None
+        for j in np.argsort(cost, kind="stable")[:600]:
+            c = (int(xs[j]), int(ys[j]))
+            if c not in self.visited and cheb(c[0], c[1], cx, cy) > 3:
+                cell = c
+                break
+        if cell is None:
+            self.visited.clear()
+            return []
+        self.visited.add(cell)
+        self.explore_to = (cell, world.tick)
+        if self.best is not None:
+            self.best = (self.best[0], world.tick)
+        self.say(world, "explore", "the party explores towards %s" % (cell,))
+        for u in units:
+            self.dest[u.id] = cell
+            free.pop(u.id)
+        return [C.MoveUnits(self.pid, tuple(u.id for u in units), cell)]

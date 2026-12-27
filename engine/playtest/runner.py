@@ -1,6 +1,6 @@
 """One playtest run, many runs in processes with a time limit, the table (design 2, 4).
 
-`run_one` plays a map from its start the way `play` builds it (fog on, AI and triggers on) with a player (`commands(world) -> list`: the monkey now), checks
+`run_one` plays a map from its start the way `play` builds it (fog on, AI and triggers on) with a player (`commands(world) -> list`: the monkey or the bot), checks
 the world every `checks.EVERY` ticks, forks it through save / load now and then, and writes a session (`engine/session.py`, hash marks every 1024 ticks) that
 `python -m engine replay --verify` reproduces.  Clean runs delete their session; a crash, a broken check, a stuck run and a hang keep it."""
 
@@ -39,11 +39,14 @@ class Result:
     replay: str = ""                                               # what `--verify` of the kept session said
     player: str = "monkey"
     immortal: bool = False
+    note: str = ""                                                 # why a stuck bot stood still: the goal it has no orders for
 
     @property
     def signature(self):
-        """The first finding's name, "" for a run without one: stable across edits (exception type + file + function, or check name)."""
-        return self.findings[0][0] if self.findings else (self.outcome if self.outcome in ("stuck", "hang", "crash") else "")
+        """The first finding's name, "" for a run without one: stable across edits (exception type + file + function, or check name); a stuck bot names the goal."""
+        if self.findings:
+            return self.findings[0][0]
+        return "stuck: " + K.plain(self.note) if self.outcome == "stuck" and self.note else self.outcome if self.outcome in ("stuck", "hang", "crash") else ""
 
     @property
     def replay_command(self):
@@ -65,7 +68,10 @@ def make_player(kind, seed):
     if kind == "monkey":
         from engine.playtest.monkey import Monkey
         return Monkey(seed)
-    raise ValueError("no player %r (the bot is step 2: use --monkey)" % kind)
+    if kind == "bot":
+        from engine.playtest.bot import Bot
+        return Bot(seed)
+    raise ValueError("no player %r (monkey or bot)" % kind)
 
 
 def run_one(name, seed, ticks=DEFAULT_TICKS, player="monkey", immortal=False, out=None, install=None, fork_every=FORK_EVERY, keep=False):
@@ -88,10 +94,13 @@ def run_one(name, seed, ticks=DEFAULT_TICKS, player="monkey", immortal=False, ou
             rec = None
         if rec is not None:
             rec.attach(sim)
-        fork = None
+        fork, goals = None, 0
         with K.LogCapture() as logs:
             while world.tick < ticks:
                 cmds = who.commands(world)
+                if getattr(who, "goal_events", 0) != goals:         # the bot's goal changed: that is progress for the stuck detector
+                    goals = who.goal_events
+                    checks.note_goal()
                 try:
                     sim.step(cmds)
                     if fork is not None:
@@ -123,8 +132,8 @@ def run_one(name, seed, ticks=DEFAULT_TICKS, player="monkey", immortal=False, ou
                     if r:
                         res.outcome = r
                         break
-                    if checks.stuck():
-                        res.outcome = "stuck"
+                    if checks.stuck() or getattr(who, "stuck", ""):
+                        res.outcome, res.note = "stuck", getattr(who, "stuck", "") or "no goal, kill or new cell for 3 game minutes"
                         break
             else:
                 res.outcome = "ticks"
@@ -261,8 +270,9 @@ KNOWN_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.pat
 
 
 def is_failure(r):
-    """crash, broken and hang are failures; `stuck` only for a player that has a goal (the monkey has none: it wanders, a stuck monkey says nothing about the engine)."""
-    return r.outcome in ("crash", "broken", "hang") or (r.outcome == "stuck" and r.player != "monkey")
+    """crash, broken and hang are failures; `stuck` only for a player that has a goal and cannot die (the bot under `--immortal`: a stuck monkey says nothing, a stuck
+    bot of a normal run is a measurement, `lost` is one too)."""
+    return r.outcome in ("crash", "broken", "hang") or (r.outcome == "stuck" and r.player != "monkey" and r.immortal)
 
 
 def load_known(path=KNOWN_FILE):
@@ -292,7 +302,7 @@ def results_dict(meta, results, known=None):
         sig = r.signature
         runs.append({"map": r.map, "seed": r.seed, "player": r.player, "immortal": r.immortal, "result": r.outcome, "tick": r.tick, "seconds": round(r.seconds, 1),
                      "failure": is_failure(r), "signature": sig, "known": bool(sig) and is_known(sig, r.map, known), "session": r.session, "replay_command": r.replay_command,
-                     "replay_verify": r.replay, "detail": r.findings[0][1] if r.findings else "", "tick_of_finding": r.findings[0][2] if r.findings else None,
+                     "replay_verify": r.replay, "detail": r.findings[0][1] if r.findings else r.note, "tick_of_finding": r.findings[0][2] if r.findings else None,
                      "signatures": sorted({n for n, _, _ in r.findings})})
         if is_failure(r) and sig:
             groups[sig].append("%s:%d" % (r.map, r.seed))

@@ -401,12 +401,10 @@ def _playtest(a, parser):
         names = sorted({m for m, _ in jobs})
         meta = dict(meta, rerun_of=a.rerun)
     else:
-        if not a.monkey:
-            parser.error("only --monkey runs for now (the bot is step 2 of the design)")
         names = a.maps.split(",") if a.maps else [os.path.basename(p).rsplit(".", 1)[0] for p in campaign_maps(a.install)]
         out = a.out or os.path.join("out", "playtest", time.strftime("%Y%m%d-%H%M%S"))
         jobs = [(n, seed) for n in names for seed in range(1, a.seeds + 1)]
-        meta = {"player": "monkey", "immortal": a.immortal, "ticks": a.ticks, "maps": names, "seeds": a.seeds, "timeout": a.timeout, "install": a.install}
+        meta = {"player": "monkey" if a.monkey else "bot", "immortal": a.immortal, "ticks": a.ticks, "maps": names, "seeds": a.seeds, "timeout": a.timeout, "install": a.install}
     os.makedirs(os.path.join(out, "sessions"), exist_ok=True)
     print("playtest: %d runs, %d ticks, %d jobs -> %s" % (len(jobs), meta["ticks"], a.jobs, out), flush=True)
     done = []
@@ -637,7 +635,7 @@ def build_parser():
     pt = sub.add_parser("playtest", help="play the campaign maps by commands alone and print what breaks (won / lost / stuck / crash / broken); sessions of the failures")
     pt.add_argument("--maps", help="comma list of map numbers (default: all campaign maps)")
     pt.add_argument("--seeds", type=int, default=3, help="seeds 1..N per map (default 3)")
-    pt.add_argument("--monkey", action="store_true", help="the player is the monkey: seeded random valid commands of every class but Cheat")
+    pt.add_argument("--monkey", action="store_true", help="the player is the monkey (seeded random valid commands of every class but Cheat); without it the bot plays the goals of the script")
     pt.add_argument("--immortal", action="store_true", help="the party is refilled to full HP every tick (the objective run's oracle): separates a lost fight from an impossible mission")
     pt.add_argument("--ticks", type=int, default=20000, help="tick limit of a run (default 20000 = 21 min of game time at speed 4)")
     pt.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="runs in parallel (default: the cores)")
