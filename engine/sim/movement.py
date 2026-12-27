@@ -108,13 +108,15 @@ def dir8(facing):
     return ((facing + 16) & 255) >> 5
 
 
-def facing_to(frm, to):
-    """Target facing of a step (FUN_0054f618): dir8 * 32 from the signs of the cell delta."""
+def facing_to(frm, to, facing=0):
+    """Target facing of a step (FUN_0054f618): dir8 * 32 from the signs of the cell delta.  A zero delta leaves the routine's starting value, the byte `mover+0`
+    (the unit's current `facing`), which the routine multiplies by 32 like a direction and the caller stores as a byte: `(facing << 5) & 255`
+    (CONFIRMED 0x54f61f-0x54f6f3, store 0x555d3d; a stale waypoint on the own cell after a hop plan, `_hop_plan`)."""
     sx, sy = (to[0] > frm[0]) - (to[0] < frm[0]), (to[1] > frm[1]) - (to[1] < frm[1])
     for d in range(8):
         if (DIR_DX[d], DIR_DY[d]) == (sx, sy):
             return d * 32
-    return None
+    return (facing << 5) & 0xFF
 
 
 def step_length(world, u, frm, d):
@@ -268,7 +270,7 @@ def _start_step(world, u):
     target = u.path[0]
     world.slots.be86(u, 0, 2)                                   # FUN_00555c7e 0x555cee-0x555d15, before the facing test: every call with a
     world.slots.be86(u, pack(*target), 0)                       # waypoint (also a turn tick) stamps the next cell and the own cell
-    face = facing_to(here, target)
+    face = facing_to(here, target, u.facing)
     m.target_facing = face
     if u.facing != face:
         u.state = MOVE_STATE
@@ -499,7 +501,7 @@ def _begin_wait(world, u, cell):
     """FUN_00555411 after a non-zero verdict: face the blocker (FUN_00556b2c/da2); already facing it ->
     brain mode 0 at once, else mode 10 and the turn."""
     m = u.mover
-    face = facing_to((u.x, u.y), cell)
+    face = facing_to((u.x, u.y), cell, u.facing)
     m.target_facing = face
     if u.facing == face:
         m.parked = True

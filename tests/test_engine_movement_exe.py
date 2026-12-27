@@ -90,3 +90,16 @@ def test_no_template_turns_for_more_than_the_dynamic_refresh_rate():
         assert -(-128 // max(1, x.turn_rate)) <= 16, x.name
     for x in t.of_kind("human"):
         assert -(-128 // max(1, prog.derived_speed(x, x.unit_type) & 255)) <= 8, x.name
+
+
+# --- FUN_0054f618 with the unit's own cell as the waypoint (a stale cell kept behind a hop, simulation.md 7.3) -------------------------------------
+
+def test_a_waypoint_on_the_own_cell_faces_the_facing_byte_times_32():
+    """`FUN_0054f618` starts from the byte `mover+0` (the current facing) and overwrites it only for a non-zero delta; the caller stores `al * 32` as the target
+    facing byte, so a waypoint on the unit's own cell gives `(facing << 5) & 255` (0x54f68d-0x54f6f3, 0x555d2f-0x555d3d).  The engine returned None and crashed."""
+    for facing, want in ((EAST, 0), (0x21, 0x20), (0xA3, 0x60)):
+        w = world()
+        u = unit(w, 1, 10, 10, facing=facing, rate=16)
+        u.path = [(10, 10), (11, 10)]
+        _step_or_turn(w, u)
+        assert u.mover.target_facing == want
