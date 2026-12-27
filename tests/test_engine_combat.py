@@ -204,7 +204,7 @@ def test_a_target_that_walks_away_is_followed():
     sim.step([AttackUnit(1, ids(a), foe.id), MoveUnits(2, ids(foe), (30, 10))])
     run(sim, 120)
     assert foe.x > 14
-    assert max(abs(a.x - foe.x), abs(a.y - foe.y)) <= 3 and a.mode_attack          # still chasing within a few cells
+    assert max(abs(a.x - foe.x), abs(a.y - foe.y)) <= 5 and a.mode_attack          # still chasing: the follower waits at the end of its short static plan until the driver re-plans (simulation 7.4, asm 0x5559d1), so the gap opens a little
     run_until(sim, lambda: damages(w), 4000)                  # and it eventually catches the slower target
 
 

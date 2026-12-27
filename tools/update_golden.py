@@ -364,7 +364,7 @@ def main(argv):
     if only is not None:
         with open(GOLDEN, encoding="ascii") as f:
             out = json.load(f)
-        makers = {"interface": interface_hash, "ui": ui_hashes, "fog": fog_hashes, "minimaps": minimap_hashes, "arrows": arrows_hashes, "sound": sound_hashes, "shell": shell_hashes, "audio": lambda install: audio_hashes()}
+        makers = {"interface": interface_hash, "ui": ui_hashes, "fog": fog_hashes, "minimaps": minimap_hashes, "arrows": arrows_hashes, "casts": lambda install: casts_summaries(), "sound": sound_hashes, "shell": shell_hashes, "audio": lambda install: audio_hashes()}
         for k in only:
             out[k] = makers[k](install)
         _write(out)

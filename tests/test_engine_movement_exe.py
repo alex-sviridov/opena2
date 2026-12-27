@@ -103,3 +103,31 @@ def test_a_waypoint_on_the_own_cell_faces_the_facing_byte_times_32():
         u.path = [(10, 10), (11, 10)]
         _step_or_turn(w, u)
         assert u.mover.target_facing == want
+
+
+def test_the_dynamic_list_is_cleared_at_every_step_end_whatever_the_driver():
+    """`FUN_00555b38` removes all of `+0x1e4` at the centre (RemoveAll `0x555c1d`, no condition on the mover's goal): a unit walking under the follow driver
+    (Brain mode 4 / 5 / the guard's return) lost its stale cells too, the engine kept them (only a hand-given `FollowPath` list is exempt, it has no planner).
+    A stale list led to a first waypoint three cells away (playtest, map 43)."""
+    from engine.sim.movement import _tick_inner
+    for kind in ("attack", "follow", "move"):
+        w = world()
+        u = unit(w, 1, 10, 10)
+        u.path = [(8, 8), (9, 7)]
+        m = u.mover
+        m.step_target, m.step_from, m.step_ticks, m.steps, m.dx, m.dy = (10, 10), (9, 10), 2, 1, 0, 0
+        u.sub_x = u.sub_y = 128
+        u.mode_attack, u.mode_follow, u.mode_go = kind == "attack", kind == "follow", kind == "move"
+        m.goal = (20, 10) if kind == "move" else None
+        _tick_inner(w, u)
+        assert u.path == [], kind
+    w = world()
+    u = unit(w, 1, 10, 10)
+    assert w.units[u.id] is u
+    from engine.sim import FollowPath
+    from engine.sim.movement import apply_follow_path
+    assert apply_follow_path(w, FollowPath(u.id, ((11, 10), (12, 10))))
+    m = u.mover
+    m.step_target, m.step_from, m.step_ticks, m.steps = (11, 10), (10, 10), 1, 0
+    _tick_inner(w, u)
+    assert u.path == [(11, 10), (12, 10)]                # the debug order keeps its hand-given cells

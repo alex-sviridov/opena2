@@ -713,8 +713,8 @@ def _tick_inner(world, u):
         _advance(world, u)
         if (u.sub_x, u.sub_y) == (CENTRE, CENTRE):
             _end_step(world, u)
-            if m.goal is not None:
-                u.path = []             # FUN_00555b38 clears the dynamic list (+0x1e4) at every step end
+            if not (u.mode_go and m.goal is None):      # a hand-given `FollowPath` list (no goal, no planner) is the debug tool's own
+                u.path = []             # FUN_00555b38 clears the dynamic list (+0x1e4) at every step end (RemoveAll 0x555c1d, whatever the driver)
             if world.cell_effects:
                 traps.step_end(world, u)        # 0x555c50: a Teleport record on the new cell (sim/traps.py)
         return
