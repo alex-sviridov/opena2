@@ -271,7 +271,8 @@ class Bot:
             return []
         out = []
         for u in sorted((u for u in free.values() if u.human and not self.busy(u)), key=lambda u: u.id):
-            if self.recent(world, u, ("loot",)):
+            k = self.issued.get(u.id)
+            if k is not None and world.tick - k[1] < ORDER_AGE:      # an order of another rule that has not begun yet (it starts at the group pass): looting now would replace it, and it would replace the loot (map 110)
                 continue
             piles = [p for p in world.items.values() if self.tries.get(p.id, 0) < TRIES and cheb(p.x, p.y, u.x, u.y) <= LOOT and (p.gold or p.codes)
                      and self.explored(world, p.x, p.y) and self.reserved.get((p.x, p.y), 0) <= world.tick]
