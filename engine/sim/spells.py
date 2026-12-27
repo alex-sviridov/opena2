@@ -184,8 +184,7 @@ def set_cast(world, u, target, wrapper):
     u.cast_target = target.id
     u.cast_wrapper = wrapper
     u.range = wrapper_range(spell, wrapper, unit_level(u, spell))
-    u.mode_go = u.mode_attack = u.mode_look = u.mode_cast = False
-    u.mode_follow = False
+    u.set_mode()                                        # mode 0 (0x56d43c)
     u.anchor = None
     u.mover.waiting = u.mover.parked = False
 
@@ -269,9 +268,7 @@ def refresh_cast(world, u):
         mv.stop_unit(world, u)
         return
     spell = world.spell_table.get(u.cast_wrapper.number)
-    u.mode_go = u.mode_attack = u.mode_look = False
-    u.mode_follow = False
-    u.mode_cast = True
+    u.set_mode(cast=True)                               # FUN_0056c72b: `brain+8 := 8` (0x56c7b0)
     u.mover.waiting = u.mover.parked = False
     u.range = wrapper_range(spell, u.cast_wrapper, unit_level(u, spell))
 
@@ -317,8 +314,7 @@ def set_cell_cast(world, u, cell, wrapper):
     u.cast_cell = (int(cell[0]) & 0xFF, int(cell[1]) & 0xFF)
     u.cast_wrapper = wrapper
     u.range = wrapper_range(spell, wrapper, unit_level(u, spell))
-    u.mode_go = u.mode_attack = u.mode_look = u.mode_cast = u.mode_cell = False
-    u.mode_follow = False
+    u.set_mode()                                        # mode 0 (0x56d4b0)
     u.anchor = None
     u.mover.waiting = u.mover.parked = False
 
@@ -343,9 +339,7 @@ def refresh_cell(world, u):
         mv.stop_unit(world, u)
         return
     spell = world.spell_table.get(u.cast_wrapper.number)
-    u.mode_go = u.mode_attack = u.mode_look = u.mode_cast = False
-    u.mode_follow = False
-    u.mode_cell = True
+    u.set_mode(cell=True)                               # FUN_0056969c: `brain+8 := 9` (0x5696ac)
     u.mover.waiting = u.mover.parked = False
     u.range = wrapper_range(spell, u.cast_wrapper, unit_level(u, spell))
 

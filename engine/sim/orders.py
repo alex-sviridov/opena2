@@ -248,9 +248,7 @@ def _pass_move(world, g):
             continue
         # FUN_0056c8af: brain mode := 1, destination := brain+0xa.  No test of the unit's order: it restarts a
         # parked unit (order 1) and a unit whose order the failure turned into 0xc (`stopped` still 0)
-        u.mode_go = True
-        u.mode_attack = u.mode_cast = False
-        u.mode_follow = u.mode_look = False             # `brain+8 := 1` (CONFIRMED asm 0x56c8bf) replaces the look-around mode 0xb as well
+        u.set_mode(go=True)                             # `brain+8 := 1` (0x56c8bf) replaces any other mode, the look-around 0xb included
         m.waiting = m.parked = False
         if (not _target_free(world, u, g.target) and m.goal == g.target
                 and chebyshev(cell, g.target) < 2):

@@ -19,7 +19,7 @@ DEFEND_RADIUS = 5               # `FUN_00567945` / `FUN_00567988`: the square of
 
 
 def _clear_modes(u):
-    u.mode_go = u.mode_attack = u.mode_cast = u.mode_cell = u.mode_look = u.mode_follow = False
+    u.set_mode()
 
 
 def _set_leader(world, u, leader, rng, order):

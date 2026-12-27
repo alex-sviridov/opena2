@@ -617,10 +617,12 @@ class Unit:
     fx: EffectStats = field(default_factory=EffectStats)    # the stat changes of the effects
     client_busy_until: int = 0      # client view +0xa8 > 0 while world.tick < this (movement.set_client_busy); client only, not dumped
 
-    def set_mode(self, go=False, attack=False, look=False, cast=False, cell=False, follow=False):
-        """Assign all six Brain-mode flags at once (an omitted flag is cleared)."""
+    def set_mode(self, go=False, attack=False, look=False, cast=False, cell=False, follow=False, pick=False, loot=False, use=False):
+        """Write the Brain mode byte (`brain+8`): all nine flags at once, an omitted flag is cleared, so exactly one mode (or none = mode 0) is held.  Flags: go 1, attack 5 (and 6),
+        look 0xb, cast 8, cell 9, follow 4, pick 7, loot 0xc, use 0xf (docs/engine/simulation.md 11.2d)."""
         self.mode_go, self.mode_attack, self.mode_look = go, attack, look
         self.mode_cast, self.mode_cell, self.mode_follow = cast, cell, follow
+        self.mode_pick, self.mode_loot, self.mode_use = pick, loot, use
 
     @property
     def has_mode(self):

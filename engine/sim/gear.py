@@ -512,7 +512,7 @@ def set_pickup(world, u, cell):
     mv.cancel(u, world)
     u.order = PICK_ORDER
     u.pick_cell = tuple(cell)
-    u.mode_go = u.mode_attack = u.mode_cast = u.mode_cell = u.mode_follow = u.mode_look = u.mode_pick = False
+    u.set_mode()                                        # `brain+8 := 0` (0x56daf4)
     u.anchor = None
     u.mover.waiting = u.mover.parked = False
     u.mover.arrived = False
@@ -524,11 +524,9 @@ def refresh_pickup(world, u):
         return
     m = u.mover
     if (u.x, u.y) == u.pick_cell:
-        u.mode_pick = True
-        u.mode_go = False
+        u.set_mode(pick=True)                           # mode 7 (0x56c91b)
     else:
-        u.mode_pick = False
-        u.mode_go = True
+        u.set_mode(go=True)                             # FUN_0056c8af: mode 1 (0x56c8bf)
         m.goal = u.pick_cell
         m.arrived = m.failed = False
         m.waiting = m.parked = False
@@ -558,7 +556,7 @@ def set_pickall(world, u):
     from . import movement as mv
     mv.cancel(u, world)
     u.order = PICKALL_ORDER
-    u.mode_go = u.mode_attack = u.mode_cast = u.mode_cell = u.mode_follow = u.mode_look = u.mode_pick = u.mode_loot = False
+    u.set_mode()                                        # `brain+8 := 0` (0x56db37)
     u.anchor = None
     u.mover.waiting = u.mover.parked = False
     u.mover.arrived = False
@@ -601,8 +599,7 @@ def refresh_pickall(world, u):
         mv.set_stand(world, u)
         return
     m = u.mover
-    u.mode_go = u.mode_attack = u.mode_cast = u.mode_cell = u.mode_follow = u.mode_look = u.mode_pick = False
-    u.mode_loot = True
+    u.set_mode(loot=True)                               # mode 0xc
     if m.goal != cell:
         m.goal = cell
         m.arrived = m.failed = False

@@ -272,8 +272,7 @@ def set_attack(world, u, t):
     u.order = mv.ATTACK_ORDER
     u.target = t.id
     u.range = attack_range(world, u)
-    u.mode_go = u.mode_attack = u.mode_cast = False
-    u.mode_follow = False
+    u.set_mode()                                        # FUN_0056d1be: order 3, `brain+8 := 0` (0x56d221)
     u.anchor = None
     u.mover.waiting = u.mover.parked = False
 
@@ -291,9 +290,7 @@ def refresh_attack(world, u):
             from . import ai
             ai.human_attack(world, u, t)                # the player-owned mage branch of FUN_0056acc8: selected spell, mode 5, caster scan (ai.md 12.8)
             return
-    u.mode_go = False
-    u.mode_attack = True
-    u.mode_follow = False
+    u.set_mode(attack=True)                             # FUN_0056acc8: `brain+8 := 5` (0x56ae5c, 0x56aeb7, 0x56af6b) replaces any other mode
     u.mover.waiting = u.mover.parked = False
     u.range = attack_range(world, u)
 

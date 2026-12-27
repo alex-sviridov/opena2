@@ -329,9 +329,7 @@ def apply_follow_path(world, cmd):
     u.mover.goal = u.mover.dest = u.mover.tail = None
     u.mover.static_path = []
     u.order, u.state = MOVE_ORDER, MOVE_STATE
-    u.mode_go = True
-    u.mode_attack = u.mode_cast = False
-    u.mode_follow = False
+    u.set_mode(go=True)                                 # the debug path order has no exe writer: Brain mode 1 as a move
     u.mover.waiting = u.mover.parked = False
     return True
 
@@ -596,9 +594,7 @@ def fail_stop(world, u):
 def set_stand(world, u):
     """`FUN_0056d52b`: order 0xc (stand/guard), anchor = the own cell, mode 0."""
     cancel(u, world)
-    u.mode_go = False
-    u.mode_attack = u.mode_cast = u.mode_cell = False
-    u.mode_follow = False
+    u.set_mode()                                        # `brain+8 := 0` (0x56d568)
     u.order = STAND_ORDER
     u.anchor = (u.x, u.y)
     u.mover.waiting = u.mover.parked = False
@@ -608,10 +604,7 @@ def set_stand(world, u):
 
 def _set_post(world, u, order, anchor):
     cancel(u, world)
-    u.mode_go = False
-    u.mode_attack = u.mode_cast = u.mode_cell = False
-    u.mode_follow = False
-    u.mode_look = False
+    u.set_mode()                                        # `brain+8 := 0` (0x56d521, 0x56d5af, 0x56d604, 0x56d683, 0x56da75)
     u.order = order
     u.anchor = anchor
     u.mover.waiting = u.mover.parked = False
@@ -643,9 +636,7 @@ def set_move(world, u, x, y):
     cancel(u, world)
     m = u.mover
     u.order = MOVE_ORDER
-    u.mode_go = True
-    u.mode_attack = u.mode_cast = u.mode_cell = False
-    u.mode_follow = u.mode_look = False                 # the mode is one byte (`brain+8 := 1`, CONFIRMED asm 0x56d14e): it replaces the idle look-around 0xb
+    u.set_mode(go=True)                                 # `brain+8 := 1` (0x56d14e): the mode is one byte, it replaces the idle look-around 0xb as every other mode
     u.anchor = None
     m.goal = (x, y)
     m.arrived = m.failed = False
@@ -681,9 +672,7 @@ def _tick_unit(world, u):
         if u.order == MOVE_ORDER:
             fail_stop(world, u)
         else:
-            u.mode_go = u.mode_loot = u.mode_use = False
-            u.mode_attack = u.mode_cast = u.mode_cell = False
-            u.mode_follow = False
+            u.set_mode()                                        # 0x56e341: mode 0
             if world.ai_on and u.order == ai.GUARD_ORDER:       # 0x56e320: mode 0 and the auto target scan FUN_0056ed4e
                 ai.auto_scan(world, u)
     if u.state == ATTACK_STATE:

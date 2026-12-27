@@ -145,6 +145,9 @@ class Checks:
                 yield "bounds: hp above max", "unit %#x hp %d / %d" % (u.id, u.hp, u.hp_max)
             if u.mana < 0 or u.mana > max(u.mana_max, 0):
                 yield "bounds: mana out of range", "unit %#x mana %d / %d" % (u.id, u.mana, u.mana_max)
+            held = [m for m in ("go", "attack", "look", "cast", "cell", "follow", "pick", "loot", "use") if getattr(u, "mode_" + m)]
+            if len(held) > 1:                                               # the Brain mode is one byte (simulation 11.2d): a writer that left a second flag
+                yield "modes: more than one Brain mode flag", "unit %#x holds %s" % (u.id, "+".join(held))
         for p in w.players.values():
             if not 0 <= p.gold <= GOLD_MAX:
                 yield "bounds: gold out of range", "player %d gold %d" % (p.id, p.gold)

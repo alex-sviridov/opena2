@@ -96,7 +96,7 @@ def init_group(world, g):
         mv.cancel(u, world)
         u.order = GUARD_ORDER
         u.anchor = (u.x, u.y)
-        u.set_mode(cell=u.mode_cell)                    # mode_cell is left as it was
+        u.set_mode()                                    # `brain+8 := 0` (FUN_0056d4ba, 0x56d521)
         u.mover.waiting = u.mover.parked = False
     g.order = GROUP_ORDER
     record_stats(world, g, mem)

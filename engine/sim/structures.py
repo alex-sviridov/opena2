@@ -50,7 +50,7 @@ def set_use(world, u, obj):
     u.use_obj = obj.id
     u.use_dest, u.use_dist = approach(obj)
     u.use_goal = u.use_dest                           # the planner target is the destination cell itself (FUN_00555411 gets dest + range; structures.md 2.1)
-    u.mode_go = u.mode_attack = u.mode_cast = u.mode_cell = u.mode_follow = u.mode_look = u.mode_use = False
+    u.set_mode()                                      # `brain+8 := 0` (0x56d26f)
     u.anchor = None
     u.mover.waiting = u.mover.parked = False
     u.mover.arrived = False
@@ -71,7 +71,7 @@ def refresh_use(world, u):
     if u.use_dest is None:
         return
     from .movement import live_cells
-    u.mode_use = True
+    u.set_mode(use=True)                              # FUN_0056af23: mode 0xf (0x56af33)
     if u.use_goal in live_cells(world, u):              # another unit stands on the walk's goal: pick again (DECISION, `walk_goal`)
         u.use_goal = u.use_dest                           # the planner target is the destination cell itself (FUN_00555411 gets dest + range; structures.md 2.1)
     m = u.mover
