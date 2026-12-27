@@ -10,7 +10,7 @@ from allods2.formats import saves
 from engine import session
 from engine.__main__ import main
 from engine.playtest import checks as K
-from engine.playtest import immortal_system, runner
+from engine.playtest import IMMORTAL_HP, immortal_system, runner
 from engine.playtest.monkey import Monkey
 from engine.sim import gear
 from engine.world import Player, Unit, UNIT_ID_BASE, World
@@ -90,12 +90,12 @@ def test_crash_key_names_exception_and_place_so_equal_crashes_are_one_line():
     assert key == "ZeroDivisionError at tests/test_engine_playtest.py in boom"
 
 
-def test_the_oracles_refill_system_raises_the_party_to_full_hp_only():
+def test_the_oracles_refill_system_raises_the_party_to_a_full_big_pool_only():
     w = world()
     a, b, dead = unit(w, 1, 10, 10, hp=50), unit(w, 2, 12, 12, owner=2, hp=50), unit(w, 3, 14, 14, hp=50)
     a.hp, b.hp, dead.hp = 7, 7, 0
     immortal_system(w, [])
-    assert (a.hp, b.hp, dead.hp) == (50, 7, 0)
+    assert (a.hp, b.hp, dead.hp) == (IMMORTAL_HP, 7, 0) and a.hp_max == IMMORTAL_HP and b.hp_max == 50
 
 
 def test_the_monkey_is_deterministic_valid_and_never_cheats():
@@ -134,10 +134,27 @@ def test_the_table_counts_outcomes_and_joins_equal_failures():
     assert "/s/50-2" in text.split("stuck / hang runs kept")[1]
 
 
-def test_playtest_needs_a_player():
-    with pytest.raises(SystemExit) as e:
-        main(["playtest", "--maps", "32"])
-    assert e.value.code == 2
+def test_a_stuck_bot_names_its_goal_in_the_signature_and_only_fails_under_immortal():
+    r = runner.Result("63", 1, "stuck", 16, 0.1, [], "/s/63-1", player="bot", note="carry_item (check 17 Amulet gets hero): no sack and no carrier of item 0xe54 is known")
+    assert r.signature.startswith("stuck: carry_item (check # Amulet gets hero): no sack") and "#" in r.signature and "17" not in r.signature and not runner.is_failure(r)
+    assert runner.is_failure(runner.Result("63", 1, "stuck", 16, 0.1, [], "", player="bot", immortal=True, note="x"))
+    assert not runner.is_failure(runner.Result("63", 1, "stuck", 16, 0.1, [], "", player="monkey", immortal=True)) and not runner.is_failure(runner.Result("32", 1, "lost", 9, 0.1))
+
+
+def test_the_baseline_is_numbers_only_merges_and_names_what_was_won_before_and_not_now(tmp_path):
+    path = str(tmp_path / "base.csv")
+    a = runner.Result("32", 1, "won", 2900, 1.0, player="bot")
+    b = runner.Result("32", 1, "lost", 800, 1.0, player="bot", immortal=True)
+    runner.write_baseline(path, [a, b, runner.Result("20", 1, "won", 9, 1.0, player="monkey")])
+    c = runner.Result("110", 2, "won", 7000, 1.0, player="bot")
+    runner.write_baseline(path, [c])                                      # a second batch adds its rows and keeps the others
+    text = open(path).read().splitlines()
+    assert text == ["map,seed,mode,result,tick,hero_deaths", "32,1,immortal,lost,800,0", "32,1,normal,won,2900,0", "110,2,normal,won,7000,0"]
+    base = runner.read_baseline(path)
+    now = [runner.Result("32", 1, "lost", 900, 1.0, player="bot", deaths=1), runner.Result("32", 1, "won", 1500, 1.0, player="bot", immortal=True), runner.Result("50", 1, "lost", 5, 1.0, player="bot")]
+    lines, bad = runner.compare_baseline(now, base)
+    assert bad == 1 and lines[0].startswith("won-before / not-now: map 32 seed 1 normal: won at tick 2900, now lost at tick 900") and lines[1].startswith("now-won: map 32 seed 1 immortal")
+    assert runner.compare_baseline([a], base) == ([], 0) and runner.read_baseline(str(tmp_path / "none.csv")) == {}
 
 
 @needs_data

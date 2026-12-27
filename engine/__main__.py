@@ -438,9 +438,17 @@ def _playtest(a, parser):
     with open(os.path.join(out, "table.txt"), "w", encoding="utf-8") as f:
         f.write(text + "\n")
     runner.write_csv(os.path.join(out, "results.csv"), results)
+    worse = 0
+    if a.compare is not None:                           # the baseline: what was won before has to be won now
+        lines, worse = runner.compare_baseline(results, runner.read_baseline(a.compare or runner.BASELINE_FILE))
+        text += "\n\nbaseline %s: %d won-before / not-now%s" % (a.compare or runner.BASELINE_FILE, worse, "".join("\n  " + line for line in lines))
+        with open(os.path.join(out, "table.txt"), "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+    if a.write_baseline is not None:
+        runner.write_baseline(a.write_baseline or runner.BASELINE_FILE, results)
     print("\n" + text)
     print("\nwritten: %s/table.txt, results.json, results.csv, sessions/" % out)
-    return runner.exit_code(results, known)
+    return max(runner.exit_code(results, known), 1 if worse else 0)
 
 
 class PlaySession:
@@ -641,6 +649,9 @@ def build_parser():
     pt.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="runs in parallel (default: the cores)")
     pt.add_argument("--timeout", type=float, default=900.0, help="seconds a run may take before it is killed and counted as a hang (default 900)")
     pt.add_argument("--out", help="output directory (default out/playtest/<time>): table.txt, results.csv, sessions/<map>-<seed>/ of the failures")
+    pt.add_argument("--compare", nargs="?", const="", metavar="FILE", help="after the batch: compare the bot's runs with the baseline (default docs/playtest-baseline.csv); a run won before and not now is printed "
+                    "as 'won-before / not-now' and makes the exit code 1")
+    pt.add_argument("--write-baseline", nargs="?", const="", metavar="FILE", help="write the bot's runs of this batch into the baseline file (rows of other maps / seeds / modes stay)")
     pt.add_argument("--rerun", metavar="DIR", help="run the failures of the batch in DIR again (same map, seed, player), with the player, and say per signature: fixed, still there or new; "
                     "also replays the recorded sessions")
     pt.add_argument("--install")

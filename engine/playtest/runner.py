@@ -40,6 +40,7 @@ class Result:
     player: str = "monkey"
     immortal: bool = False
     note: str = ""                                                 # why a stuck bot stood still: the goal it has no orders for
+    deaths: int = 0                                                # heroes of the party dead at the end of the run (the baseline's last column)
 
     @property
     def signature(self):
@@ -140,6 +141,7 @@ def run_one(name, seed, ticks=DEFAULT_TICKS, player="monkey", immortal=False, ou
         if res.outcome != "crash" and res.findings:
             res.outcome = "broken"
         res.tick = world.tick
+        res.deaths = sum(1 for u in list(world.units.values()) + list(world.corpses.values()) if u.owner == 1 and u.human and u.hp <= 0)
         if rec is not None and res.outcome != "crash":
             rec.finish(res.outcome)
     except Exception as e:                      # the harness itself (a map that does not build, ...)
@@ -262,6 +264,58 @@ def write_csv(path, results):
         w.writerow(["map", "seed", "outcome", "tick", "seconds", "findings", "session", "replay"])
         for r in results:
             w.writerow([r.map, r.seed, r.outcome, r.tick, "%.1f" % r.seconds, "; ".join(sorted({n for n, _, _ in r.findings})), r.session, r.replay])
+
+
+# --- the baseline: what the bot won before (docs/playtest-baseline.csv) ----------------------------------------------------------------------------------
+
+BASELINE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "docs", "playtest-baseline.csv")
+BASELINE_HEAD = ["map", "seed", "mode", "result", "tick", "hero_deaths"]
+
+
+def mode_of(r):
+    return "immortal" if r.immortal else "normal"
+
+
+def read_baseline(path=BASELINE_FILE):
+    """`{(map, seed, mode): (result, tick, deaths)}` of the baseline file (numbers only: map numbers, results, ticks); {} when there is none."""
+    out = {}
+    try:
+        with open(path, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                out[(row["map"], int(row["seed"]), row["mode"])] = (row["result"], int(row["tick"]), int(row["hero_deaths"]))
+    except OSError:
+        pass
+    return out
+
+
+def write_baseline(path, results):
+    """The bot runs of this batch go into the file (rows of other maps / seeds / modes already there stay), sorted by map number, seed, mode."""
+    rows = read_baseline(path)
+    for r in results:
+        if r.player != "monkey":
+            rows[(r.map, r.seed, mode_of(r))] = (r.outcome, r.tick, r.deaths)
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(BASELINE_HEAD)
+        for (m, seed, mode), (res, tick, deaths) in sorted(rows.items(), key=lambda kv: (int(kv[0][0]), kv[0][1], kv[0][2])):
+            w.writerow([m, seed, mode, res, tick, deaths])
+
+
+def compare_baseline(results, baseline):
+    """`(lines, bad)`: a run the baseline has as `won` that is not won now is `won-before / not-now` (bad); a run that is won now and was not is listed as `now-won`."""
+    lines, bad = [], 0
+    for r in results:
+        if r.player == "monkey":
+            continue
+        old = baseline.get((r.map, r.seed, mode_of(r)))
+        if old is None:
+            continue
+        if old[0] == "won" and r.outcome != "won":
+            bad += 1
+            lines.append("won-before / not-now: map %s seed %d %s: won at tick %d, now %s at tick %d" % (r.map, r.seed, mode_of(r), old[1], r.outcome, r.tick))
+        elif old[0] != "won" and r.outcome == "won":
+            lines.append("now-won: map %s seed %d %s: %s before, won at tick %d" % (r.map, r.seed, mode_of(r), old[0], r.tick))
+    return lines, bad
 
 
 # --- the loop: failures, known ones, results.json, --rerun ---------------------------------------------------------------------------------------------

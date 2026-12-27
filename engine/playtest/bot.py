@@ -40,6 +40,8 @@ TRIES = 3                       # orders for one sack before it is left
 FUTILE = 192                    # ticks on one foe without taking a point off it: it is left alone for IGNORE ticks
 IGNORE = 1600
 ORDER_AGE = 24                  # ticks an order counts as running although the unit does not show it yet
+POSITIONAL = ("reach_point", "reach_point_any", "reach_area", "reach_cell", "bring_unit", "carry_item_to")      # goal kinds that hold only while the party stays
+PATIENCE = 6                    # decisions in a row with the same goals unsupported before the run ends as stuck
 HEAL_SPELL = 24                 # spelldefs.HEAL
 
 
@@ -66,6 +68,8 @@ class Bot:
         self.last_use = -999
         self.engaged = {}               # foe id -> (tick, hit points) when the party began on it: a foe that loses nothing in FUTILE ticks cannot be reached
         self.ignore = {}                # foe id -> tick until which it is left alone
+        self.unsupported = ("", 0)      # the goals the bot has no orders for, and for how many decisions in a row
+        self.keep = set()               # ids of the units the goal's trigger needs alive: not attacked unless they attack
         self.log = []                   # (tick, rule, text): why the bot did what it did
 
     # --- what the bot sees ------------------------------------------------------------------------------------------------------------------------
@@ -87,7 +91,8 @@ class Bot:
     def foes(self, world):
         """The living units at war with the player that are in sight."""
         return [u for u in world.units.values() if u.owner != self.pid and u.hp > 0 and u.state != DEAD and self.at_war(world, u.owner) and self.seen(world, u)
-                and self.ignore.get(u.id, 0) <= world.tick]
+                and self.ignore.get(u.id, 0) <= world.tick
+                and (u.id not in self.keep or any(p.last_attacker == u.id for p in world.units.values() if p.owner == self.pid))]
 
     def recent(self, world, u, key):
         """The bot gave this unit the same order a moment ago (a new order every 8 ticks would restart it before the group pass lets it begin)."""
@@ -163,7 +168,7 @@ class Bot:
                     self.say(world, "heal", "unit %#x casts Heal on %#x" % (h.id, u.id))
                     break
         for u in list(free.values()):
-            if self.frac(u) < FLEE and any(cheb(f.x, f.y, u.x, u.y) <= NEAR for f in foes):
+            if len(party) > 1 and self.frac(u) < FLEE and any(cheb(f.x, f.y, u.x, u.y) <= NEAR for f in foes):      # a lone hero cannot outrun a chaser: it fights on
                 if self.dest.get(u.id) != self.home and (u.x, u.y) != self.home:
                     out.append(C.MoveUnits(self.pid, (u.id,), self.home))
                     self.dest[u.id] = self.home
@@ -255,12 +260,21 @@ class Bot:
         script, c, n, k = world.script, g.check, g.check.nums, g.kind
         mine = {u.id for u in party}
         if k in ("kill_group", "kill_player"):
-            live = c.group.live() if k == "kill_group" else [m for m in T._units_of(world, script, c.player.id) if m.state != DEAD and m.hp > 0]
+            live = c.group.live() if k == "kill_group" else [m for m in T._units_of(world, script, c.player.id) if m.state != DEAD]       # a body at HP 0..-9 still counts
+            if g.pred(len(live)):
+                return {"wait": "the check holds now; the script has not run its pass yet"}
             if not any(g.pred(len(live) - j) for j in range(1, len(live) + 1)):
                 return {"unsupported": "no number of kills makes it hold"}
             return {"attack": [m for m in live if m.id not in script.phased]}
         if k == "kill_unit":
-            return {"attack": [c.unit] if g.pred(0) else []}
+            return {"attack": [c.unit]} if g.pred(0) and c.unit.state != DEAD else {"wait": "the unit is dead (or the pair wants it alive)"}
+        if k == "unit_hp":                                       # "Get unit parameter" 6: a hurt unit the script wants healthy (map 101: the druid at HP 0 needs the party's Heal)
+            u = c.unit
+            if c.nums[0] != 6 or not any(g.pred(v) for v in range(u.hp + 1, max(u.hp_max, u.hp + 1) + 1)):
+                return {"unsupported": "no order changes this parameter in the wanted direction"}
+            if not any(spells.known_mask(m) >> HEAL_SPELL & 1 for m in party):
+                return {"unsupported": "no unit of the party knows Heal"}
+            return {"cast": (HEAL_SPELL, u), "cell": (u.x, u.y), "ok": 3}
         if k == "take_sack":
             cell = (n[0] & 0xFF, n[1] & 0xFF)
             return {"cell": cell, "pickup": cell} if g.pred(0) else {"unsupported": "the check wants a sack on the cell"}
@@ -274,7 +288,10 @@ class Bot:
             ok = self.reach(g)
             if ok < 0:
                 return {"unsupported": "distance 0 does not satisfy the pair"}
-            far = c.second if c.unit.id in mine else c.unit
+            if c.unit.id in mine or c.second.id in mine:
+                far = c.second if c.unit.id in mine else c.unit
+            else:                                                # two others: walk to the one farther from the party (a unit that follows the hero when met, map 30, comes along)
+                far = max((c.unit, c.second), key=lambda m: (min(cheb(m.x, m.y, u.x, u.y) for u in party), m.id))
             return {"cell": (far.x, far.y), "ok": max(ok, 1)}
         if k == "carry_item":
             return self.plan_item(world, g, party)
@@ -291,35 +308,56 @@ class Bot:
             if c.item in [code & 0xFFFF for code in p.codes] and self.explored(world, p.x, p.y):
                 return {"cell": (p.x, p.y), "pickup": (p.x, p.y), "carrier": c.unit}
         holders = [u for u in world.units.values() if u.owner != self.pid and u.hp > 0 and u.state != DEAD and c.item in [k & 0xFFFF for k in u.carried]]
-        return {"attack": holders} if holders else {"unsupported": "no sack and no carrier of item %#x is known" % c.item}
+        if holders:
+            return {"attack": holders}
+        via = G.givers(world.script, c.item)                    # the script hands it over when some trigger fires: work towards that trigger
+        return {"via": via} if via else {"search": "no sack, no carrier and no trigger gives item %#x yet: look round" % c.item}
 
     def rule_goal(self, world, party, free, foes):
         script = world.script
         if script is None:
             return self.rule_explore(world, party, free, None)
         t, goals, _ = G.next_goals(world, script)
+        self.keep = {u.id for u in G.keep_alive(script, t)} if t is not None else set()
         key = (t.position, tuple(g.pair for g in goals)) if t is not None else None
         if key != self._goal_key:
             self._goal_key, self.goal_events = key, self.goal_events + 1
             self.best = self.explore_to = None
             self.say(world, "goal", "%s" % ("; ".join(g.name for g in goals) or "none"))
         unsupported = []
-        for g in goals:
+        out = self.pursue(world, party, free, foes, goals, unsupported, 0)
+        if out is not None:
+            return out
+        text = "; ".join(unsupported)
+        self.unsupported = (text, self.unsupported[1] + 1 if self.unsupported[0] == text else 1) if text else ("", 0)
+        if self.unsupported[1] >= PATIENCE and not self.stuck:          # not a value the script has not refreshed yet (a pass runs every 16 ticks)
+            self.stuck = text
+            self.say(world, "stuck", self.stuck)
+        return self.rule_explore(world, party, free, None)
+
+    def pursue(self, world, party, free, foes, goals, unsupported, depth):
+        """The orders of the first goal that gives some; a goal that the script fulfils through other triggers (`via`) is followed into theirs (at most 8 deep)."""
+        for g in sorted(goals, key=lambda g: g.kind in POSITIONAL):             # what stays true once done first: a position is lost again by walking to the next goal
             p = self.plan(world, g, party)
             if "unsupported" in p:
                 unsupported.append("%s: %s" % (g.name, p["unsupported"]))
                 continue
-            out = self.act(world, party, free, foes, p)
+            if "search" in p:                                    # nothing known yet: the item may lie in the part of the map nobody has seen
+                out = self.rule_explore(world, party, free, None)
+            elif "via" in p:
+                _, sub, _ = G.goals_toward(world, world.script, p["via"])
+                out = self.pursue(world, party, free, foes, sub, unsupported, depth + 1) if sub and depth < 8 else []
+            else:
+                out = self.act(world, party, free, foes, p)
             if out is not None:
                 return out
-        if unsupported and not self.stuck:
-            self.stuck = "; ".join(unsupported)
-            self.say(world, "stuck", self.stuck)
-        return self.rule_explore(world, party, free, None)
+        return None
 
     def act(self, world, party, free, foes, p):
         """Orders for the free units towards one goal; None when the goal gives nothing to do (its targets are gone)."""
         out = []
+        if "wait" in p:
+            return []
         units = [free[i] for i in sorted(free)]
         cell = p.get("cell")
         if "attack" in p:
@@ -341,6 +379,18 @@ class Bot:
             cell = (targets[0].x, targets[0].y)               # the briefing's hint where the target is; it is attacked when it is in sight
         if cell is None or not units:
             return None
+        if "cast" in p:
+            spell, tgt = p["cast"]
+            sp = world.spell_table.get(spell) if world.spell_table is not None else None
+            for h in units:
+                if sp is not None and spells.known_mask(h) >> spell & 1 and h.mana >= sp.mana_cost and not h.mode_cast and h.cast is None \
+                        and not self.recent(world, h, ("cast", tgt.id)):
+                    out.append(C.CastSpell(self.pid, (h.id,), spell, target_id=tgt.id))
+                    self.give(world, [h], ("cast", tgt.id))
+                    free.pop(h.id)
+                    self.say(world, "goal", "unit %#x casts spell %d on %#x" % (h.id, spell, tgt.id))
+                    units = [u for u in units if u.id != h.id]
+                    break
         hero = p.get("carrier") or next((u for u in units if u.human), None)
         if "pickup" in p and hero is not None and hero.id in free and not self.busy(hero) and world.items_at(*cell) and self.tries.get(cell, 0) < TRIES:
             self.tries[cell] = self.tries.get(cell, 0) + 1

@@ -152,13 +152,48 @@ def side_writers(script, side):
     return out
 
 
-def next_goals(world, script, side=()):
-    """The next trigger on the way to the end (a `side` variable's writer first, then the win) and its unmet physical pairs: `(trigger, [Goal], stuck)`;
-    `trigger` is None when nothing is left to do.  `stuck`: `(trigger position, check type[, "phased out"])` of what waits for the script."""
+def keep_alive(script, t):
+    """The units the pairs of trigger `t` that hold now need alive: a group counted by check 1 or a unit by check 5 whose pair would not hold at 0 / dead (map 50:
+    "Swarm dead, and crater alive" - the crater group has to be left alone while the swarm is killed).  Reads only."""
+    slots, out = slot_checks(script), []
+    for pair in t.pairs:
+        a, b, op = pair
+        if not _holds(script.values, a, b, op):
+            continue
+        for s in (a, b):
+            c = slots.get(s)
+            if c is not None and c.type in (1, 5) and not pred(script, pair, c)(0):
+                out += c.group.live() if c.type == 1 else [c.unit]
+                break
+    return out
+
+
+def givers(script, item):
+    """The compiled triggers whose instants put the item (code) in a unit's pack: instant 12 (give), 11 (hand over from one unit to another), 28 never names one."""
+    out = []
+    for t in script.triggers:
+        for i in t.instants:
+            if 0 <= i < len(script.instants):
+                ins = script.instants[i]
+                if ins.type in (11, 12) and (ins.item & 0xFFFF) == item:
+                    out.append(t)
+                    break
+    return out
+
+
+def goals_toward(world, script, starts):
+    """The first of the `starts` (compiled triggers) that gives a plan: `(trigger, [Goal], stuck)`, `trigger` None when none does (each fires by itself or is
+    done).  The search of `next_goals` from any trigger."""
     slots, seen, stuck = slot_checks(script), set(), []
-    for t in side_writers(script, side) + [t for t in script.triggers if is_win(script, t)]:
+    for t in starts:
         r = _plan(world, script, t, slots, seen, stuck)
         if r:
             t, physical = r
             return t, [Goal(KINDS.get(c.type, "unknown"), pair, c, t.position, pred(script, pair, c)) for pair, c in physical], stuck
     return None, [], stuck
+
+
+def next_goals(world, script, side=()):
+    """The next trigger on the way to the end (a `side` variable's writer first, then the win) and its unmet physical pairs: `(trigger, [Goal], stuck)`;
+    `trigger` is None when nothing is left to do.  `stuck`: `(trigger position, check type[, "phased out"])` of what waits for the script."""
+    return goals_toward(world, script, side_writers(script, side) + [t for t in script.triggers if is_win(script, t)])

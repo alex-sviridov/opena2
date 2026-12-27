@@ -64,7 +64,7 @@ def test_the_real_shell_loop_saves_and_loads_headless(tmp_path, monkeypatch):
         (saves / name).write_bytes(data)
         os.utime(saves / name, (now - age, now - age))
 
-    holder = {}
+    holder, resumed = {}, {}
     real_init = Shell.__init__
 
     def init(self, *a, **k):
@@ -149,8 +149,12 @@ def test_the_real_shell_loop_saves_and_loads_headless(tmp_path, monkeypatch):
             yield []
         assert s.mission_session.play.rec.sim.world is not first_world
         log.append("reloaded")
-        for _ in range(20):
+        resumed["dir"] = s.mission_session.play.directory                      # the session of the resumed mission (`start_game` with `loaded`, `ns.resumed`)
+        for _ in range(400):                                                  # a stretch of real play (speed 8: 32 ticks / s), so the replay has something to reproduce
+            if sim().world.tick >= 90:
+                break
             yield []
+        resumed["tick"] = sim().world.tick
         yield key(pygame.K_ESCAPE)
         yield []
         yield []                                                              # End Quest -> Exit to Main Menu
@@ -194,6 +198,9 @@ def test_the_real_shell_loop_saves_and_loads_headless(tmp_path, monkeypatch):
         except StopIteration:
             return [ev(pygame.QUIT)]
     monkeypatch.setattr(pygame.event, "get", fake_get)
-    rc = E.main(["shell", "--start", "menu", "--no-audio", "--out", str(tmp_path / "sessions"), "--size", "640x480"])
+    rc = E.main(["shell", "--start", "menu", "--no-audio", "--out", str(tmp_path / "sessions"), "--size", "640x480", "--speed", "8"])
     assert rc == 0 and log == [log[0], "saved", "reloaded", "town saved"] and "Invalid save file" in log[0]
+    from engine.playtest import runner
+    assert resumed["tick"] >= 90 and os.path.isfile(os.path.join(resumed["dir"], "start.sav")), resumed
+    assert runner.verify(resumed["dir"]) == "ok", runner.verify(resumed["dir"])      # the resumed mission's recorded session replays to the same hash from its start save
     assert (tmp_path / "cfg" / "famehall.dat").is_file()                      # written at exit, settings side
