@@ -67,6 +67,37 @@ def phasers(script, units):
     return out
 
 
+MOVING = (4, 5, 10, 11, 14, 15)     # the group commands (instant 6) that make a squad walk: move, swarm, attack, defend, patrol, follow
+
+
+def executed(script):
+    """The indices of the instants the script has run so far: the trace (debug data a save does not keep) plus the instants of every "once" trigger that has fired
+    (the fired flags are saved), so a resumed run still knows the one-shot commands."""
+    done = {i for _, kind, i in script.trace if kind == "instant"}
+    for t in script.triggers:                                   # a "once" trigger that fired ran its instants: the fired flags are saved, the trace is not
+        if t.once and script.fired[t.position]:
+            done.update(t.instants)
+    return done
+
+
+def movers(script, units, skip=()):
+    """The compiled triggers that make one of `units` walk: a group command (instant 6, `MOVING`) on a group the unit belongs to, whose instant has not run yet.
+    A pair that asks for such a unit (an escort, a guide, "Orc to Orakul") can only come true through them; `skip`: trigger positions left out (the one being planned)."""
+    ids, done = {u.id for u in units}, executed(script)
+    out = []
+    for t in script.triggers:
+        if t.position in skip or (t.once and script.fired[t.position]):
+            continue
+        for i in t.instants:
+            if i in done or not 0 <= i < len(script.instants):
+                continue
+            ins = script.instants[i]
+            if ins.type == 6 and ins.nums[0] in MOVING and ins.group is not None and any(m.id in ids for m, _ in ins.group.members):
+                out.append(t)
+                break
+    return out
+
+
 def protected(script):
     """The units a defeat trigger (instant 5) watches with check 5 ("Ensure elder", "NecroFriend alive ?"): a player escorts them, the oracle keeps them
     at full health like the party."""

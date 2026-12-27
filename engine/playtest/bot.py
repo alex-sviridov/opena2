@@ -77,6 +77,7 @@ class Bot:
         self.reserved = {}              # cell -> tick: a sack the party dropped to hand it to another hero; the loot rule leaves it
         self.engaged = {}               # foe id -> (tick, hit points) when the party began on it: a foe that loses nothing in FUTILE ticks cannot be reached
         self.ignore = {}                # foe id -> tick until which it is left alone
+        self._chain, self._chain_said = [], ()       # the `via` steps of this decision, and of the last one the log named
         self.unsupported = ("", 0)      # the goals the bot has no orders for, and for how many decisions in a row
         self.keep = set()               # ids of the units the goal's trigger needs alive: not attacked unless they attack
         self.log = []                   # (tick, rule, text): why the bot did what it did
@@ -312,6 +313,10 @@ class Bot:
         if k == "take_sack":
             cell = (n[0] & 0xFF, n[1] & 0xFF)
             return {"cell": cell, "pickup": cell} if g.pred(0) else {"unsupported": "the check wants a sack on the cell"}
+        if k in ("reach_point", "reach_area", "reach_cell") and c.unit is not None and c.unit.id not in mine and c.unit.owner != self.pid:
+            via = self.script_moves(world, g, [c.unit])                 # a guide or an escort that only the script moves ("Orc to Orakul", map 103): make those triggers fire
+            if via:
+                return {"via": via}
         if k in ("reach_point", "reach_point_any", "reach_area", "reach_cell", "carry_item_to"):
             if k == "carry_item_to" and not T._has_item(c.unit, c.item):
                 return self.plan_item(world, g, party)
@@ -325,6 +330,9 @@ class Bot:
             if c.unit.id in mine or c.second.id in mine:
                 far = c.second if c.unit.id in mine else c.unit
             else:                                                # two others: walk to the one farther from the party, then to the other (a unit that follows the hero when met comes along, map 30)
+                via = self.script_moves(world, g, [c.unit, c.second])    # unless the script has a command that sends one of them (map 75: "Girl follows knight")
+                if via:
+                    return {"via": via}
                 key = (c.unit.id, c.second.id)
                 dist = lambda m: min(cheb(m.x, m.y, u.x, u.y) for u in party)
                 far = next((m for m in (c.unit, c.second) if m.id == self.commit.get(key)), None) or max((c.unit, c.second), key=lambda m: (dist(m), m.id))
@@ -337,6 +345,13 @@ class Bot:
         if k == "switch":
             return {"cell": (c.building.x, c.building.y), "ok": 1, "use": c.building.id}
         return {"unsupported": "no orders for %s" % g.name}
+
+    def script_moves(self, world, g, units):
+        """The triggers that send one of `units` somewhere (group commands not run yet), when working towards them gives something to do: `[]` otherwise."""
+        via = G.movers(world.script, units, skip=(g.trigger,))
+        if via and G.goals_toward(world, world.script, via)[1]:
+            return via
+        return []
 
     def plan_item(self, world, g, party):
         """A quest item the pack of a unit has to hold: a sack on the ground that has it (explored), else the unit that carries it."""
@@ -370,7 +385,12 @@ class Bot:
             self.best = self.explore_to = None
             self.say(world, "goal", "%s" % ("; ".join(g.name for g in goals) or "none"))
         unsupported = []
+        self._chain = []
         out = self.pursue(world, party, free, foes, goals, unsupported, 0)
+        if tuple(self._chain) != self._chain_said:
+            self._chain_said = tuple(self._chain)
+            for line in self._chain:
+                self.say(world, "goal", line)
         if out is not None:
             return out
         text = "; ".join(unsupported)
@@ -390,7 +410,9 @@ class Bot:
             if "search" in p:                                    # nothing known yet: the item may lie in the part of the map nobody has seen
                 out = self.rule_explore(world, party, free, None)
             elif "via" in p:
-                _, sub, _ = G.goals_toward(world, world.script, p["via"])
+                t, sub, _ = G.goals_toward(world, world.script, p["via"])
+                if sub:
+                    self._chain.append("%s: through trigger %d: %s" % (g.name, t.position, "; ".join(x.name for x in sub)))
                 out = self.pursue(world, party, free, foes, sub, unsupported, depth + 1) if sub and depth < 8 else []
             else:
                 out = self.act(world, party, free, foes, p)

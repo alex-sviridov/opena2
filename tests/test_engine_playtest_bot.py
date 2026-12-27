@@ -125,3 +125,23 @@ def test_compare_exits_1_for_a_run_that_was_won_before_and_is_not_now(tmp_path, 
     assert "won-before / not-now: map 32 seed 3 normal: won at tick 2900, now ticks at tick 200" in text
     assert main(["playtest", "--maps", "32", "--seeds", "3", "--ticks", "6000", "--jobs", "1", "--out", out + "2", "--compare", str(base), "--write-baseline", str(tmp_path / "new.csv")]) == 0
     assert (tmp_path / "new.csv").read_text().splitlines()[0] == "map,seed,mode,result,tick,hero_deaths" and ",normal,won," in (tmp_path / "new.csv").read_text()
+
+
+MOVE_A = rec(6, 2, (S.K_CONST, 4), (S.K_X, 22), (S.K_Y, 40), (S.K_GROUP, 1))      # instant 6, group command 4 (move): squad 1 walks to (22, 40)
+A_AT_POINT = [rec(7, 1, (S.K_UNIT, 2), (S.K_X, 22), (S.K_Y, 40)), const(2, 3), rec(6, 3, (S.K_UNIT, 1), (S.K_UNIT, 3))]      # unit 2 within 3 of (22, 40); hero to unit 3
+
+
+def test_a_unit_only_the_script_moves_is_fetched_through_the_trigger_that_moves_it():
+    """"Orc to Orakul" (map 103): the pair asks for a unit that is not the party's; a group command sends it once the hero stands next to unit 3."""
+    sc = script([WIN, MOVE_A], A_AT_POINT, [trig(((1, 2),), [1], ops=(5,)), trig(((3, 2),), [2], ops=(5,))])
+    w, sim, h, a, b = setup(sc)
+    w.players[1].relations = (18, 0, 0) + (0,) * 13
+    assert [t.position for t in G.movers(w.script, [a])] == [1] and G.movers(w.script, [h]) == []
+    bot = Bot(1)
+    for _ in range(4000):
+        sim.step(bot.commands(w))
+        if T.result(w):
+            break
+    assert T.result(w) == "won" and max(abs(a.x - 22), abs(a.y - 40)) <= 3
+    assert any("through trigger 1" in text for _, rule, text in bot.log), bot.log[:6]
+    assert 1 in G.executed(w.script) or 2 in G.executed(w.script)
