@@ -46,6 +46,16 @@ class Shade:
 
 
 @dataclass(frozen=True)
+class Veil:
+    """The light veil over the rectangle (`0x4565cd`): `dst * (16 - level) / 16` plus a constant per channel, as over the spell book's selected slot (the in-game `Panels.veil`)."""
+    x: int
+    y: int
+    w: int
+    h: int
+    level: int
+
+
+@dataclass(frozen=True)
 class Tooltip:
     """The shared tooltip box (ui-layout 11.6b, `FUN_00427999`): `lines` in the box (x, y)-(right, bottom) (the exe's RECT), painted by the in-game tooltip painter; the caller emits it last."""
     lines: tuple

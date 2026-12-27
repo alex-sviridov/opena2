@@ -681,6 +681,19 @@ def hero_unit(assets, entry, owner=1):
     return u
 
 
+def hero_book(assets, entry, pack, lines=None):
+    """What the spell book of the shop shows of the hero (`FUN_004167c2`): (unit mask `view+0x148`, scroll mask `+0x150`, auto-cast mask `+0x14c`, the tooltip entries by slot).  `pack` = the
+    items he carries now, `lines` = spells.txt."""
+    from types import SimpleNamespace
+    from engine.ui import spellbook
+    scrolls = spellbook.scroll_slot_mask(SimpleNamespace(pack=pack))
+    u = hero_unit(assets, entry)
+    if u is None:
+        return 0, scrolls, 0, {}
+    world = SimpleNamespace(units={u.id: u}, spell_table=assets.spells())
+    return spellbook.unit_slot_mask(u), scrolls, spellbook.auto_slot_mask(world, (u.id,)), {e.slot: e for e in spellbook.spellbook(world, (u.id,), lines)}
+
+
 def hero_rows(assets, entry, main, unit_names, hero_name="Hero"):
     """The text mode of the info panel (`FUN_004af3bf` -> `FUN_0046aa1d`, ui-layout 11.1; the viewer owns the hero: detail 7, the name row, Weight / XP)."""
     from types import SimpleNamespace

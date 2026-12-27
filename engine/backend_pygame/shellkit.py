@@ -5,7 +5,7 @@ import numpy as np
 import pygame
 
 from allods2.graphics import SpriteFile
-from engine.shell import Button, Fill, Frame, Image, Key, Move, Portrait, Press, Release, Shade, Sprite, Text, Tooltip, Video, Wheel
+from engine.shell import Button, Fill, Frame, Image, Key, Move, Portrait, Press, Release, Shade, Sprite, Text, Tooltip, Veil, Video, Wheel
 from engine.ui.layout import Rect
 from engine.ui.modal import DButton
 
@@ -119,6 +119,8 @@ def render_scene(surface, scene, painter, clear=True):
             veil = pygame.Surface((op.w, op.h), pygame.SRCALPHA)
             veil.fill((0, 0, 0, op.level * 16))                                     # black at `level / 16`
             surface.blit(veil, (op.x, op.y))
+        elif isinstance(op, Veil):
+            painter.panels.veil(surface, Rect(op.x, op.y, op.w, op.h), op.level)
         elif isinstance(op, Text):
             draw_text_exact(surface, op.text, op.x, op.y, op.table, op.flags, op.font, op.shadow)
         elif isinstance(op, Frame):

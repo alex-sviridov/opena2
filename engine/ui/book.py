@@ -6,7 +6,7 @@ The window is a child of the game view that exists only while it is open (open =
 from typing import NamedTuple
 
 from . import spellbook
-from .layout import Rect
+from .layout import BOOK_H, Rect
 
 COLS, ROWS, SLOTS = 12, 2, 24
 PITCH = 38                              # `FUN_004c6ac1`: slot k at (6 + (k % 12) * 38, 6 + (k / 12) * 38), a 36x36 tile
@@ -22,6 +22,7 @@ FRAME, TILE_ART = "SpellBook", "SpellBack"
 CAPS = {(800, 600): ("spb800l", "spb800r"), (1024, 768): ("spb1024l", "spb1024r")}   # none at 640x480
 CAP_OVERLAP = 16                        # the right cap starts at frame x + 480 - 16 and the frame is drawn over it
 L_OPEN, L_CLOSE = 8, 9                  # main.txt: "Open Spellbook <Q>,<B>" / "Close Spellbook <Q>,<B>" (the info panel button's tooltip)
+SHOP_AT = (0, 305)                      # the open book in the shop, from the window origin: (0, 0x131)-(0x1e0, 0x186) (`0x41af4a`, `client+0x404 & 2`)
 CAST = 5                                # pending mode 5 (cast): opening it opens the book, leaving it closes the book
 
 
@@ -55,17 +56,22 @@ class SpellBookWindow:
     def rect(self):
         return self.layout.book_rect(self.inventory_open)
 
+    @property
+    def dx(self):
+        """The frame's x in the window (`frame_dx`)."""
+        return frame_dx(self.layout)
+
     def contains(self, pos):
         return self.open and pos is not None and self.rect.contains(*pos)
 
     def tile_rect(self, slot):
         r = self.rect
-        return Rect(r.x + frame_dx(self.layout) + DRAW_ORIGIN + (slot % COLS) * PITCH, r.y + DRAW_ORIGIN + (slot // COLS) * PITCH, TILE, TILE)
+        return Rect(r.x + self.dx + DRAW_ORIGIN + (slot % COLS) * PITCH, r.y + DRAW_ORIGIN + (slot // COLS) * PITCH, TILE, TILE)
 
     def slot_at(self, pos):
         """`FUN_004c6fe0`: the slot under `pos`, -1 outside the 12x2 grid.  A cell spans 38 px from 5 px before the tile (the 2 px gap belongs to the left cell)."""
         r = self.rect
-        x, y = pos[0] - r.x - HIT_ORIGIN - frame_dx(self.layout), pos[1] - r.y - HIT_ORIGIN
+        x, y = pos[0] - r.x - HIT_ORIGIN - self.dx, pos[1] - r.y - HIT_ORIGIN
         if x < 0 or y < 0 or y >= HIT_H or x >= HIT_W:
             return -1
         return (y // PITCH) * COLS + x // PITCH
@@ -152,6 +158,33 @@ class SpellBookWindow:
             if e.slot == slot:
                 return spellbook.tooltip(e, labels)
         return ""
+
+
+class ShopBook(SpellBookWindow):
+    """The same window as a child of the shop (`client+0x404 & 2`): 480x85 at (0, 305) of the shop's window (`0x41af4a`), no centring offset and no side caps at any resolution
+    (`0x4c6b14`, `0x4c6fe0`).  It keeps its own selected slot (`+0x60`) and enable mask, which `OrderInput` holds in a mission: there is no cast mode here, a slot is only selected."""
+
+    def __init__(self, origin_fn):
+        super().__init__(None)
+        self.origin_fn = origin_fn                      # () -> the window's origin `O` on the screen
+        self.slot, self.mask = -1, 0
+
+    @property
+    def rect(self):
+        ox, oy = self.origin_fn()
+        return Rect(ox + SHOP_AT[0], oy + SHOP_AT[1], FRAME_W, BOOK_H)
+
+    @property
+    def dx(self):
+        return 0
+
+    # the part of `OrderInput` the window's mouse handlers use
+    def select_slot(self, slot):
+        if slot >= 0 and (self.mask >> slot) & 1:
+            self.slot = slot
+
+    def deselect_slot(self):
+        self.slot = -1
 
 
 def button_text(open_, main):

@@ -1,6 +1,7 @@
 """The shop window (L8, docs/engine/town-shop.md; `engine.shop` is the pure model): the stock panel with the shown shelf, the shopkeeper picture whose four shelves are clicked, the
 table, the shown hero's pack, the buttons panel (Cancel / Buy / Sell / Exit with the gold and the two totals) and the unit info panel (window 7) with the hero's paper doll or, in the text
-mode, his statistics rows, its mode button (`+0x70`, one flag with the inn and the missions: `Shell.panel`) and its two arrows, all at the 640x480 window origin `O`.
+mode, his statistics rows, its spell book and mode buttons (`+0x70`, one flag with the inn and the missions: `Shell.panel`) and its two arrows, all at the 640x480 window origin `O`.
+The book button opens the shown hero's spell book in place of the table (town-shop 2.4; `engine.ui.book.ShopBook`): its slots are selected, nothing is cast.
 
 Input as the exe's: a press on an item cell takes one piece (Shift: the stack) into the cursor, the release over a region drops it (refused drops return it with the nofit sound), a
 button acts on the release over the pressed one (Cancel / Exit also play their sound on the press), a click on a shelf of the picture shows it, ESC = Exit (the table is returned).
@@ -14,13 +15,16 @@ from allods2.text import decode_text
 from engine import inn as I
 from engine import shop as P
 from engine import townscene as TS
+from engine.ui import book as B
 from engine.ui.info import SPELL_NAMES
 from engine.ui.orders import MainText
+from engine.ui.spellbook import tooltip as spell_tooltip
+from engine.ui.widgets import INFO_BUTTONS
 
 from engine import shopkeeper as K
 
 from .events import Key, Move, Press, Release
-from .scene import Image, Portrait, Scene, Sprite, Text
+from .scene import Image, Portrait, Scene, Sprite, Text, Veil
 from .screen import Screen
 from .tips import DollTips
 from .tipswin import TipsWindow
@@ -30,6 +34,10 @@ ART = {1: BASE, 2: BASE + "shop_kaarg/", 3: BASE + "shop_druid/"}
 MAIN_PIC = {1: BASE + "shopanim/shopmain.bmp", 2: BASE + "shop_kaarg/shopmain.bmp", 3: BASE + "shop_druid/shopmain.bmp"}
 HERO_BACK, HERO_BACK_TEXT = "graphics/interface/HumanBackR.bmp", "graphics/interface/TextBackR.bmp"
 MODE_FILES = ("graphics/interface/TextMode.bmp", "graphics/interface/HumanMode.bmp")        # drawn in text mode / picture mode at (0x80, 4) of the panel (`0x4af659`-`0x4af6d3`)
+BOOK_FILES = {False: ("graphics/interface/BookClosed.bmp", 0, 4), True: ("graphics/interface/BookOpened.bmp", 0, 0)}      # by "the book is open", at (x, y) of the panel (`0x4af4bf`), in both modes
+BOOK_BUTTON = (P.INFO_PANEL[0], P.INFO_PANEL[1]) + INFO_BUTTONS["book"][1][2:]                      # hit rect (0, 0)-(28, 36) of the panel (`0x4aebc8`)
+BOOK_FRAME, BOOK_TILE = "graphics/interface/%s.bmp" % B.FRAME, "graphics/interface/%s.bmp" % B.TILE_ART
+SPELL_LINES = "main/text/spells.txt"
 ARROW_FILES = ("graphics/interface/ar1.bmp", "graphics/interface/ar2.bmp")
 INV_ARROWS = ("graphics/interface/InvArrow1.bmp", "graphics/interface/InvArrow2.bmp")
 INV_FRAME = "graphics/interface/InvFrame.bmp"
@@ -38,7 +46,7 @@ SOUNDS = {"nofit": "sfx/town/shop/nofit.wav", "buy": "sfx/town/buy.wav", "sell":
 ENTER = {1: "sfx/town/shop/enter.wav", 2: "sfx/town_kaarg/shop/kin2.wav", 3: "sfx/town_druid/shop/din2.wav"}      # `+0xac`; CONFIRMED by the load strings' order (nofit, depart, buy, sell, enter, start, 2nd, loop, Out, Undo; Kin2 is missing in the install: silent)
 DEPART = {1: "sfx/town/shop/depart.wav", 2: "sfx/town_kaarg/shop/kotdel.wav", 3: "sfx/town_druid/shop/dotdel.wav"}
 AMBIENT = {1: "sfx/town/shop/inshop.wav", 2: "sfx/town_kaarg/inn/kvox5.wav", 3: "sfx/town_druid/inn/dforest2.wav"}     # `+0xbc` the InShop loop (CONFIRMED order of the druid / Kaarg load strings: the loop is the 8th sound, `Dforest2` / `Kvox5`)
-CLICK_UI = 1
+CLICK_UI, BOOK_UI = 1, 7                                   # the panel's buttons; the book opens and closes with UI sound 7 (`0x41af4a`, `0x41b077`)
 TIPS_RECT = (164, 162, 312, 136)                           # `0x4b8cbe`: SetRect (0, 0xa2, 0x138, 0x12a) = 312 x 136 in its parent, the shopkeeper panel `+0x74` at (164, 0) (`0x4b8cee`)
 TIPS_TABLE = 4                                             # `#tips4` the first time an item lies on the table (`0x4b9144`)
 HOLD_AT = 40                                               # the carried item's hot spot (40, 40)
@@ -53,6 +61,7 @@ class Shop(DollTips, Screen):
         self.state = None
         self.hover = self.pressed = None
         self.clip = None
+        self.book = B.ShopBook(lambda: self.origin)
 
     @property
     def info_text(self):
@@ -71,6 +80,12 @@ class Shop(DollTips, Screen):
         self.main = MainText.load(fs) if fs is not None else MainText()
         self.unit_names = MainText.load(fs, "main/text/unitname.txt") if fs is not None else MainText()
         self.spell_names = MainText.load(fs, SPELL_NAMES) if fs is not None else MainText()
+        self.spell_lines = None
+        try:
+            self.spell_lines = MainText.load(fs, SPELL_LINES).lines if fs is not None else None
+        except (KeyError, OSError):
+            pass                                        # the texts are rebuilt from the spell table
+        self.book = B.ShopBook(lambda: self.origin)     # closed, no slot selected (DECISION: the exe's one window would keep the mission's slot)
         self.town_lines = []
         if fs is not None:
             try:
@@ -151,6 +166,8 @@ class Shop(DollTips, Screen):
                 return ("arrow", k)
         if P.rect_has(I.MODE_BUTTON, x, y):
             return ("mode",)
+        if P.rect_has(BOOK_BUTTON, x, y):
+            return ("bookbutton",)
         if P.rect_has(P.INFO_PANEL, x, y):
             s = self.doll_slot(x, y)
             return ("cell", P.KIND_EQUIP, s) if s is not None else ("region", P.KIND_EQUIP)
@@ -165,6 +182,9 @@ class Shop(DollTips, Screen):
             return ("region", P.KIND_SHELF + st.shelf)
         for panel, kind, key in ((P.TABLE_PANEL, P.KIND_TABLE, "table"), (P.PACK_PANEL, P.KIND_PACK, "pack")):
             if P.rect_has(panel, x, y):
+                if key == "table" and self.book.open:         # the book took the table's place (`0x4b95b7`); the two rows above it belong to nobody
+                    ox, oy = self.origin
+                    return ("book",) if self.book.contains((x + ox, y + oy)) else None
                 for k, r in enumerate(P.STRIP_ARROWS[key]):
                     if P.rect_has((panel[0] + r[0], panel[1] + r[1], r[2], r[3]), x, y):
                         return ("tarrow", key, k)
@@ -180,7 +200,7 @@ class Shop(DollTips, Screen):
 
     def point_of(self, what, *args):
         """Screen coordinates of the middle of a button / arrow / cell / shelf (tests, scripted clicks): `point_of("button", i)`, `("arrow", k)`, `("cell", kind, k)` (k = the cell on screen
-        0..), `("shelf", i)`, `("mode",)`, `("doll",)`."""
+        0..), `("shelf", i)`, `("mode",)`, `("bookbutton",)`, `("slot", k)` (a slot of the open book), `("doll",)`."""
         ox, oy = self.origin
         if what == "button":
             r = P.BUTTONS[args[0]]
@@ -188,6 +208,11 @@ class Shop(DollTips, Screen):
             r = P.ARROWS[args[0]]
         elif what == "mode":
             r = I.MODE_BUTTON
+        elif what == "bookbutton":
+            r = BOOK_BUTTON
+        elif what == "slot":
+            t = self.book.tile_rect(args[0])
+            return t.x + t.w // 2, t.y + t.h // 2
         elif what == "cell":
             kind, k = args
             if kind >= P.KIND_SHELF:
@@ -243,6 +268,8 @@ class Shop(DollTips, Screen):
             return line(P.T_STOCK)
         for panel, kind, key, other in ((P.TABLE_PANEL, P.KIND_TABLE, "table", P.T_TABLE), (P.PACK_PANEL, P.KIND_PACK, "pack", P.T_PACK)):
             if P.rect_has(panel, x, y):
+                if key == "table" and self.book.open:
+                    return self._slot_tip(pos)
                 for k in range(P.STRIP_COLS):
                     if P.rect_has(P.strip_cell(panel, k), x, y):
                         return self.item_tip(st.item_at(kind, st.scroll[key] + k))
@@ -256,6 +283,8 @@ class Shop(DollTips, Screen):
                 return line((P.T_PREV, P.T_NEXT)[k])
         if P.rect_has(I.MODE_BUTTON, x, y):
             return line(P.T_PICTURE if self.info_text else P.T_STATS)
+        if P.rect_has(BOOK_BUTTON, x, y):
+            return B.button_text(self.book.open, self.main)
         if P.rect_has(P.INFO_PANEL, x, y):
             if self.info_text:                                                      # the statistics rows (`FUN_0046b9f0`), the row point as the mission's and the inn's
                 entry = st.entry()
@@ -264,14 +293,58 @@ class Shop(DollTips, Screen):
             return self.item_tip(st.item_at(P.KIND_EQUIP, s)) if s is not None else ""
         return ""
 
+    # -- the spell book in the table's place (town-shop 2.4) ------------------------------------------------------------------------------------------
+    def _hero_book(self):
+        """(unit mask, scroll mask, auto-cast mask, entries) of the shown hero now (`engine.inn.hero_book`); the window's enable mask follows."""
+        entry, data = self.state.entry(), None
+        if entry is not None and self.assets is not None:
+            try:
+                data = I.hero_book(self.assets, entry, self.state.pack(), self.spell_lines)
+            except Exception:                           # noqa: BLE001  no data: an empty book
+                data = None
+        data = data or (0, 0, 0, {})
+        self.book.mask = data[0] | data[1]
+        return data
+
+    def _slot_tip(self, pos):
+        """`0x4c628f` (it answers in the shop's mode too): a slot of the unit mask; a scroll-only slot has no text."""
+        e = self._hero_book()[3].get(self.book.slot_at(pos)) if self.book.contains(pos) else None
+        return spell_tooltip(e, self.main.lines) if e is not None else ""
+
+    def toggle_book(self):
+        """Message `0x40f` of the panel's button: the book is opened over the table or closed (`0x40c34d`, `0x4b71b4`); the table's items stay on it and in the totals."""
+        self.shell.play(BOOK_UI)
+        self.book.toggle()
+
+    def _book_ops(self):
+        """`0x4c6ac1`: the keyed frame, SpellBack over every slot the hero has neither as a spell nor as a scroll, the veil over the selected slot, the "A" of the auto-cast spell.
+        No F-key labels (DECISION: the engine's key table belongs to a mission)."""
+        units, scrolls, auto, _ = self._hero_book()
+        views = self.book.views(units | scrolls, self.book.slot, (), auto)
+        ops = [Image(BOOK_FRAME, self.book.rect.x, self.book.rect.y, True)]
+        ops += [Image(BOOK_TILE, v.rect.x, v.rect.y) for v in views if not v.enabled]
+        ops += [Veil(v.rect.x, v.rect.y, v.rect.w, v.rect.h, B.HIGHLIGHT_LEVEL) for v in views if v.selected]
+        for v in views:
+            if v.auto:
+                off = B.SELECTED_SHIFT if v.selected else 0
+                ops.append(Text("A", v.rect.x + B.LABEL_X + off, v.rect.y + B.AUTO_Y + off, B.AUTO_FONT))
+        return ops
+
     # -- input -----------------------------------------------------------------------------------------------------------------------
     def event(self, ev):
         st = self.state
         self.tips_event(ev)
         if isinstance(ev, Move):
             self.hover = self.hit(ev.x, ev.y)
+            if self.book.open and (self.book.left_held or self.book.right_held):
+                self._hero_book()
+                self.book.mouse_move((ev.x, ev.y), self.book.left_held, self.book.right_held, self.book)
         elif isinstance(ev, Press) and ev.button == 3:
             st.carried = None                            # the right button puts the carried item back (the exe's release on no region)
+            if self.hit(ev.x, ev.y) == ("book",):
+                self.book.right_down((ev.x, ev.y), self.book)
+        elif isinstance(ev, Release) and ev.button == 3:
+            self.book.right_up()
         elif isinstance(ev, Press) and ev.button == 1:
             self.hover = h = self.hit(ev.x, ev.y)
             self.pressed = h
@@ -279,12 +352,17 @@ class Shop(DollTips, Screen):
                 return None
             if h[0] == "button" and h[1] in (P.B_CANCEL, P.B_EXIT) and st.carried is None:
                 self.shell.play(SOUNDS["undo" if h[1] == P.B_CANCEL else "out"])     # `0x4bd988`: the press plays Undo / Out
+            elif h == ("book",):
+                if st.carried is None:
+                    self._hero_book()
+                    self.book.left_down((ev.x, ev.y), self.book)     # a double click is two presses: the exe's command `0x1e` (`0x4c7604`) has no world to act in here
             elif h[0] == "shelf":
                 self._apply(st.select_shelf(h[1]))
             elif h[0] == "cell" and st.carried is None:
                 st.pick(h[1], h[2], whole=bool(getattr(ev, "shift", False)))
         elif isinstance(ev, Release) and ev.button == 1:
             down, self.pressed = self.pressed, None
+            self.book.left_up()
             self.hover = h = self.hit(ev.x, ev.y)
             if st.carried is not None:
                 self._drop(h)
@@ -297,6 +375,8 @@ class Shop(DollTips, Screen):
             elif h == ("mode",) and h == down:
                 self.shell.play(CLICK_UI)
                 self.shell.panel.toggle()
+            elif h == ("bookbutton",) and h == down:
+                self.toggle_book()
             elif h[0] == "sarrow" and h == down:
                 self._scroll("stock", -1 if h[1] == 0 else 1, P.STOCK_COLS, len(st.shelf_items()), P.STOCK_COLS * P.STOCK_ROWS)
             elif h[0] == "tarrow" and h == down:
@@ -326,7 +406,7 @@ class Shop(DollTips, Screen):
     def _drop(self, h):
         """The release of the carried item (`0x4b25cb`): over a region its rules, anywhere else it returns."""
         st = self.state
-        if h is not None and h[0] in ("arrow", "mode"):
+        if h is not None and h[0] in ("arrow", "mode", "bookbutton"):
             h = ("region", P.KIND_EQUIP)                  # window 7's release tests the carried item before its buttons and never the mode (`0x4aebc8`): the whole panel equips
         if h is None or h[0] not in ("cell", "region"):
             st.carried = None
@@ -355,7 +435,10 @@ class Shop(DollTips, Screen):
         return None
 
     def exit_window(self):
-        """The Exit button / ESC (`0x4b956e`): the table is returned, `0x445` -> `0x44c`, `0x42e` at mask exactly 2 -> the scene."""
+        """The Exit button / ESC (`0x4b956e`): the table is returned, `0x445` -> `0x44c`, `0x42e` at mask exactly 2 -> the scene.
+        An open book is closed first, with its sound; ESC does not stop there."""
+        if self.book.open:
+            self.toggle_book()
         self.state.leave()
         self.core.close_window()
         return self.shell.town_screen()
@@ -435,6 +518,8 @@ class Shop(DollTips, Screen):
                 ops.append(Image(INV_ARROWS[k], ox + panel[0] + x, oy + panel[1] + y, True))
         path, x, y = I.info_strip(self.info_text)            # over the frames, cells and arrows: the end of every cell-grid draw (`0x4b229c` -> `0x4b758a`), the stock's and the table's after the pack's arrows
         ops.append(Image(path, ox + x, oy + y, True))
+        if self.book.open:                                   # drawn instead of the table (`0x4b7230`); what it leaves transparent keeps the table's last pixels (INFERRED), so the table is under it
+            ops += self._book_ops()
         # the shopkeeper panel (+0x74)
         sx, sy, _, _ = P.SHOPKEEPER_PANEL
         ops.append(Image(MAIN_PIC[self.core.town], ox + sx + P.PICTURE_AT[0], oy + sy + P.PICTURE_AT[1]))
@@ -467,6 +552,8 @@ class Shop(DollTips, Screen):
         # the unit info panel (window 7)
         ix, iy, _, _ = P.INFO_PANEL
         ops.append(Image(HERO_BACK_TEXT if self.info_text else HERO_BACK, ox + ix, oy + iy))
+        path, x, y = BOOK_FILES[self.book.open]
+        ops.append(Image(path, ox + ix + x, oy + iy + y, True))
         ops.append(Image(MODE_FILES[0 if self.info_text else 1], ox + ix + 0x80, oy + iy + 4, True))
         entry = st.entry()
         if entry is not None and self.info_text:

@@ -483,6 +483,113 @@ def test_the_text_mode_shows_the_heros_rows_with_their_texts():
     assert ys.size and xs.min() >= tip.x and xs.max() <= tip.right and ys.min() >= tip.y and ys.max() <= tip.bottom
 
 
+def test_the_book_button_opens_the_spell_book_over_the_table():
+    """`0x4aebc8` -> `0x40f` -> `0x40c34d` / `0x4b71b4`: a click opens the book in the table's place at `O` + (0, 305), a second one closes it, each with UI sound 7."""
+    from engine.shell import Image, Veil
+    from engine.shell.events import Key, Move, Press, Release
+    sh, g, sounds = shop_shell()
+    cur = sh.current
+    st = cur.state
+    cur._hero_book = lambda: setattr(cur.book, "mask", 0b1001 | 1 << 13) or (0b1001, 1 << 13, 1, {})        # two spells, one scroll, slot 0 auto-cast
+    button = cur.point_of("bookbutton")
+    for size in ((640, 480), (1024, 768)):
+        sh.size = size
+        ox, oy = cur.origin
+        button = cur.point_of("bookbutton")
+        cell = cur.point_of("cell", P.KIND_TABLE, 0)
+        paths = lambda: [(o.path.rsplit("/", 1)[1], o.x - ox, o.y - oy) for o in cur.scene().ops if isinstance(o, Image)]      # noqa: E731
+        assert ("BookClosed.bmp", 480, 242) in paths() and cur.hit(*cell)[:2] == ("cell", P.KIND_TABLE)
+        click(sh, button)
+        assert cur.book.open and sounds[-1] == 7
+        got = paths()
+        assert ("BookOpened.bmp", 480, 238) in got and ("SpellBook.bmp", 0, 305) in got                      # no centring offset, no caps
+        assert sum(n == "SpellBack.bmp" for n, _, _ in got) == 21 and ("SpellBack.bmp", 6 + 38, 311) in got and ("SpellBack.bmp", 6, 311) not in got
+        assert not any(n.startswith("spb") for n, _, _ in got)
+        assert cur.hit(*cell) == ("book",) and cur.hit(ox + 100, oy + 304) is None
+        click(sh, button)
+        assert not cur.book.open and sounds[-1] == 7 and cur.hit(*cell)[:2] == ("cell", P.KIND_TABLE)
+    click(sh, button)
+    click(sh, cur.point_of("slot", 1))
+    assert cur.book.slot == -1                              # neither a spell nor a scroll
+    click(sh, cur.point_of("slot", 13))
+    assert cur.book.slot == 13
+    r = cur.book.tile_rect(13)
+    assert [o for o in cur.scene().ops if isinstance(o, Veil)] == [Veil(r.x, r.y, 36, 36, 4)]
+    x, y = cur.point_of("slot", 3)
+    sh.handle(Press(*cur.point_of("slot", 0), 1))
+    sh.handle(Move(x, y))                                   # a move with the button held selects too
+    sh.handle(Release(x, y, 1))
+    sh.handle(Move(*cur.point_of("slot", 0)))
+    assert cur.book.slot == 3
+    click(sh, (x, y), 3)
+    assert cur.book.slot == -1
+    # an item dropped on the book returns silently, one on the button goes to the doll
+    n = len(sounds)
+    before = list(st.shelf_items()) or [item(SWORD, 1, 30)]
+    st.stock.shelves[st.shelf] = list(before)
+    cx, cy = cur.point_of("cell", P.KIND_SHELF, 0)
+    for ev in (Move(cx, cy), Press(cx, cy), Move(x, y), Release(x, y)):
+        sh.handle(ev)
+    assert st.carried is None and st.shelf_items() == before and not st.lots and len(sounds) == n and cur.book.open
+    got, real = [], st.drop
+    st.drop = lambda kind, index: got.append((kind, index)) or []
+    for ev in (Move(cx, cy), Press(cx, cy), Move(*button), Release(*button)):
+        sh.handle(ev)
+    st.carried, st.drop = None, real
+    assert got == [(P.KIND_EQUIP, -1)] and cur.book.open
+    for name in ("b", "q", "space"):                        # the keys are the mission's (`client+0x404 == 1`)
+        sh.handle(Key(name))
+        assert cur.book.open
+    sh.handle(Key("escape"))                                # closes the book, then the shop
+    assert 7 in sounds[n:]
+    assert sh.name == "town" and not cur.book.open
+
+
+@needs_install
+def test_the_book_in_the_shop_shows_the_heros_spells_and_scrolls(monkeypatch):
+    pytest.importorskip("pygame")
+    from engine import inn as I
+    from engine.backend_pygame.shell import screenshot
+    from engine.shell import Services, Shell
+    from engine.ui import spellbook as SB
+    from shell_scenarios import click_region, map_walk
+    sh = Shell(GFS, services=Services(log=lambda s: None))
+    sh.campaign = g = CampaignGame(INSTALL)
+    g.new_game(visit=False)
+    g.camp.available = [(C.TOWN, 1)]
+    g.camp.enter((C.TOWN, 1))
+    sh.rng = random.Random(1)
+    sh.start("locations")
+    map_walk(sh, (C.TOWN, 1))
+    click_region(sh, 1)
+    cur = sh.current
+    cur.hint = False
+    line = cur.main.line
+    button = cur.point_of("bookbutton")
+    assert cur.tooltip_text(button) == line(8)
+    closed = screenshot(sh).copy()
+    click(sh, button)
+    assert cur.tooltip_text(button) == line(9)
+    assert cur._hero_book()[0] == 0 and cur.tooltip_text(cur.point_of("slot", 0)) == ""                       # a fighter: an empty book
+    real = I.hero_unit
+
+    def mage(assets, entry):
+        u = real(assets, entry)
+        u.spellbook = 1 << 1
+        return u
+    monkeypatch.setattr(I, "hero_unit", mage)
+    scroll = SimpleNamespace(cls=SB.spells.SCROLL_CLASS, mods=((SB.spells.CAST_SPELL_MOD, SB.SLOT_SPELLS[1]),))
+    monkeypatch.setattr(cur.state, "pack", lambda: [scroll])
+    assert cur._hero_book()[:2] == (1, 2) and cur.book.mask == 3
+    assert cur.tooltip_text(cur.point_of("slot", 0)).startswith(cur.spell_lines[0])
+    assert cur.tooltip_text(cur.point_of("slot", 1)) == ""                                                    # a scroll-only slot has no text
+    monkeypatch.setattr(cur.state, "pack", lambda: [])
+    click(sh, cur.point_of("slot", 0))
+    opened = screenshot(sh)
+    changed = (opened != closed).any(axis=2)
+    assert changed[305:390, :464].mean() > 0.5 and not changed[390:, :460].any() and not changed[:304, :460].any()
+
+
 @needs_install
 def test_render_each_shop_and_stock_of_a_real_visit():
     pytest.importorskip("pygame")
