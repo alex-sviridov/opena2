@@ -35,6 +35,7 @@ REST = 0.50                     # a quiet party waits while a hero is below it .
 REST_DONE = 0.80                # ... until all heroes are above this
 REST_MAX = 640                  # ticks one rest may last (regeneration may be slow, a goal must go on)
 FIGHT = 14                      # cells: foes this near a unit are fought
+CLOSE = 3                       # cells: a foe this near takes the item carrier off its errand
 NEAR = 8                        # cells: a foe this near a fleeing unit counts
 LOOT = 16                       # cells: sacks this near a hero are picked up when quiet
 QUIET = 20                      # cells: no foe in sight within this distance of the party = quiet
@@ -42,6 +43,7 @@ STALL = 192                     # ticks without a closer approach to the goal be
 EXPLORE_BOX = 10                # cells: the box round a border cell in which the unexplored cells are counted
 EXPLORE_GAIN = 10               # unexplored cells in it that count as one cell of distance
 EXPLORE_MAX = 480               # ticks one exploring walk may take
+RETRY = 800                     # ticks after which the pickup of a goal's sack is tried afresh
 TRIES = 3                       # orders for one sack before it is left
 FUTILE = 192                    # ticks on one foe without taking a point off it: it is left alone for IGNORE ticks
 IGNORE = 1600
@@ -67,9 +69,11 @@ class Bot:
         self.home = None                # where the party started
         self.dest = {}                  # unit id -> the cell of its last move order of this bot
         self.issued = {}                # unit id -> (order key, tick): an order starts at the next group pass (tick & 15 == 6), so it is not repeated before that
+        self.tried = {}                 # goal cell -> tick of its last pickup order
         self.tries = {}                 # sack id or goal cell -> orders given
         self.resting = None             # tick the rest began
         self.rest_off = 0               # no rest before this tick (the last one ran its time out)
+        self.errand = (None, 0)         # (unit id, tick) of the carrier of the item goal the last decision worked on
         self.best_cell = None           # the cell `best` was measured to
         self.best = None                # (distance, tick): the closest approach to the goal cell
         self.explore_to = None          # (cell, tick) of the walk the party was sent on
@@ -224,7 +228,7 @@ class Bot:
                 foes = [x for x in foes if x is not f]
         mine, out = {}, []
         for u in sorted(free.values(), key=lambda u: u.id):
-            near = [f for f in foes if cheb(f.x, f.y, u.x, u.y) <= FIGHT]
+            near = [f for f in foes if cheb(f.x, f.y, u.x, u.y) <= (CLOSE if self.errand[0] == u.id and world.tick - self.errand[1] <= 2 * self.period else FIGHT)]
             if not near:
                 continue
             out += self.select_spell(world, u)
@@ -355,6 +359,13 @@ class Bot:
             return {"cell": (c.building.x, c.building.y), "ok": 1, "use": c.building.id}
         return {"unsupported": "no orders for %s" % g.name}
 
+    def hint(self, world, party):
+        """The nearest place the script names (the point of a distance / circle check, a sack cell) that nobody has seen yet: where a briefing would send the party to look; None when there is none."""
+        cx, cy = sum(u.x for u in party) // len(party), sum(u.y for u in party) // len(party)
+        pts = [(c.nums[0] & 0xFF, c.nums[1] & 0xFF) for c in world.script.checks if c.type in (3, 7, 14, 16) and c.nums[0] | c.nums[1]]
+        pts = [q for q in pts if not self.explored(world, *q)]
+        return min(pts, key=lambda q: (cheb(q[0], q[1], cx, cy), q)) if pts else None
+
     def script_moves(self, world, g, units):
         """The triggers that send one of `units` somewhere (group commands not run yet), when working towards them gives something to do: `[]` otherwise."""
         via = G.movers(world.script, units, skip=(g.trigger,))
@@ -416,8 +427,8 @@ class Bot:
             if "unsupported" in p:
                 unsupported.append("%s: %s" % (g.name, p["unsupported"]))
                 continue
-            if "search" in p:                                    # nothing known yet: the item may lie in the part of the map nobody has seen
-                out = self.rule_explore(world, party, free, None)
+            if "search" in p:                                    # nothing known yet: the item may lie in the part of the map nobody has seen; the places the script names come first
+                out = self.rule_explore(world, party, free, self.hint(world, party))
             elif "via" in p:
                 t, sub, _ = G.goals_toward(world, world.script, p["via"])
                 if sub:
@@ -472,9 +483,14 @@ class Bot:
         if "transfer" in p:
             return self.transfer(world, free, units, *p["transfer"])
         hero = p.get("carrier") or next((u for u in units if u.human), None)
+        if p.get("carrier") is not None:
+            self.errand = (p["carrier"].id, world.tick)                  # the unit that has to fetch the item: the fight rule leaves it to the errand unless a foe is close
+        if self.tries.get(cell, 0) >= TRIES and world.tick - self.tried.get(cell, 0) >= RETRY:      # the sack of a goal is tried again after a while (a unit standing on the cell blocked the first tries)
+            self.tries[cell] = 0
         if "pickup" in p and hero is not None and hero.id in free and not self.busy(hero) and world.items_at(*cell) and self.tries.get(cell, 0) < TRIES \
                 and not self.recent(world, hero, ("pickup", cell)):          # the order starts at the next group pass: not counted twice before it has begun
             self.tries[cell] = self.tries.get(cell, 0) + 1
+            self.tried[cell] = world.tick
             self.give(world, [hero], ("pickup", cell))
             free.pop(hero.id)
             self.say(world, "goal", "unit %#x takes the sack at %s" % (hero.id, cell))
@@ -489,6 +505,10 @@ class Bot:
             return [C.UseStructure(self.pid, (hero.id,), p["use"])]
         if self.best_cell != tuple(cell):                        # a new place to go (the other unit of a bring goal): the old closest approach says nothing about it
             self.best, self.best_cell = None, tuple(cell)
+        if "pickup" in p and hero is not None:                   # the carrier fetches the sack alone: a unit standing on its cell would keep the carrier off it
+            units = [u for u in units if u is hero or cheb(u.x, u.y, hero.x, hero.y) > 6]
+            if not units:
+                return out
         far = self.remaining(world, party, cell)
         if self.best is None or far < self.best[0]:
             self.best = (far, world.tick)
