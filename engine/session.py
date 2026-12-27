@@ -232,10 +232,11 @@ def load_session(path):
     return s
 
 
-def replay_session(path, install=None, ticks=None, on_start=None, on_tick=None):
+def replay_session(path, install=None, ticks=None, on_start=None, on_tick=None, step_crash=False):
     """Run a recorded session headless.  Returns `(world, final)` with `final` = tick / result / hash as `Recorder.finish`
     writes them; `on_start(world, assets, session)` and `on_tick(world, commands)` (after each step) are the hooks of the audio log: with `on_tick` the sound events are kept for the consumer
-    (they are not part of the hash); `ticks` defaults to the recorded final tick (the last command's tick + 1 when there is no final.json)."""
+    (they are not part of the hash); `ticks` defaults to the recorded final tick (the last command's tick + 1 when there is no final.json).  `step_crash`: the
+    run ended in an exception inside a step (a playtest crash): one more step is played and `got["crash"]` names the exception (`engine.playtest.checks.crash_key`)."""
     from engine.sim import triggers
     s = load_session(path)
     final_path = os.path.join(s["dir"], "final.json")
@@ -257,6 +258,9 @@ def replay_session(path, install=None, ticks=None, on_start=None, on_tick=None):
     else:
         world, assets = build_game(s["map"], install, seed=s["seed"], difficulty=s["difficulty"], vision=True)
     sim = Simulation(world, triggers=True, vision=True, keep_sound_events=on_tick is not None)     # play runs with fog and the dump holds the fog bits
+    if s.get("immortal"):                                           # the playtest's oracle option: the same refill system, before the marks
+        from engine.playtest import immortal_system
+        sim.systems.append(immortal_system)
     marks = [] if s.get("marks_every") else None
     if marks is not None:
         sim.systems.append(mark_system(marks, s["marks_every"]))
@@ -266,4 +270,11 @@ def replay_session(path, install=None, ticks=None, on_start=None, on_tick=None):
     end = recorded["tick"] if recorded and "tick" in recorded else max((t for t, _ in s["commands"]), default=0) + 1       # an absolute tick
     n = ticks if ticks is not None else max(0, end - start)                   # a resumed mission starts past tick 0
     replay(sim, s["commands"], n, on_tick)
-    return world, {"tick": world.tick, "result": triggers.result(world), "hash": world.dump_hash(), "marks": marks, "start": start}, recorded
+    got = {"tick": world.tick, "result": triggers.result(world), "hash": world.dump_hash(), "marks": marks, "start": start}
+    if step_crash:
+        from engine.playtest.checks import crash_key
+        try:
+            replay(sim, s["commands"], 1, on_tick)
+        except Exception as e:
+            got["crash"] = crash_key(e)
+    return world, got, recorded

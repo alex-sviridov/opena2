@@ -366,6 +366,39 @@ def replay_cmd(a):
     return 0
 
 
+def playtest_cmd(a, parser):
+    """`playtest`: play the campaign maps by commands alone and print the table (docs/superpowers/specs/2026-12-27-playtest-automation-design.md; engine/playtest/)."""
+    from allods2.cli import campaign_maps
+    from engine.playtest import runner
+    if not a.monkey:
+        parser.error("only --monkey runs for now (the bot is step 2 of the design)")
+    names = a.maps.split(",") if a.maps else [os.path.basename(p).rsplit(".", 1)[0] for p in campaign_maps(a.install)]
+    out = a.out or os.path.join("out", "playtest", time.strftime("%Y%m%d-%H%M%S"))
+    os.makedirs(os.path.join(out, "sessions"), exist_ok=True)
+    jobs = [(n, seed) for n in names for seed in range(1, a.seeds + 1)]
+    print("playtest: %d runs (%d maps x %d seeds), %d ticks, %d jobs -> %s" % (len(jobs), len(names), a.seeds, a.ticks, a.jobs, out), flush=True)
+    done = []
+
+    def progress(r):
+        done.append(r)
+        print("  [%d/%d] map %-4s seed %d %-6s tick %-6d %5.1f s %s" % (len(done), len(jobs), r.map, r.seed, r.outcome, r.tick, r.seconds,
+                                                                   "; ".join(sorted({n for n, _, _ in r.findings}))[:100]), flush=True)
+    results = runner.run_many(jobs, a.jobs, a.timeout, progress, ticks=a.ticks, player="monkey", immortal=a.immortal, out=os.path.join(out, "sessions"), install=a.install)
+    for r in results:
+        if r.session and r.outcome in runner.KEPT:
+            r.replay = runner.verify(r.session, a.install)
+    text = runner.table(results)
+    bad = [r for r in results if r.session]
+    if bad:
+        text += "\n\nreplay of the kept sessions:\n" + "\n".join("  %s: %s" % (r.session, r.replay) for r in bad)
+    with open(os.path.join(out, "table.txt"), "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+    runner.write_csv(os.path.join(out, "results.csv"), results)
+    print("\n" + text)
+    print("\nwritten: %s/table.txt, results.csv, sessions/" % out)
+    return 1 if any(r.outcome in ("crash", "broken", "hang") for r in results) else 0
+
+
 class PlaySession:
     """One recorded play of a campaign map: the game's own start (map script, the map's hero, AI, fog) with the session files of `play`.  Used by
     `play_cmd` (it owns the window) and by the shell's game screen (`in_shell`: display and audio stay open, `run` returns why the mission ended).
@@ -555,6 +588,16 @@ def build_parser():
     pl.add_argument("--seed", type=int)
     pl.add_argument("--hero-name", default="Hero")
     pl.add_argument("--install")
+    pt = sub.add_parser("playtest", help="play the campaign maps by commands alone and print what breaks (won / lost / stuck / crash / broken); sessions of the failures")
+    pt.add_argument("--maps", help="comma list of map numbers (default: all campaign maps)")
+    pt.add_argument("--seeds", type=int, default=3, help="seeds 1..N per map (default 3)")
+    pt.add_argument("--monkey", action="store_true", help="the player is the monkey: seeded random valid commands of every class but Cheat")
+    pt.add_argument("--immortal", action="store_true", help="the party is refilled to full HP every tick (the objective run's oracle): separates a lost fight from an impossible mission")
+    pt.add_argument("--ticks", type=int, default=20000, help="tick limit of a run (default 20000 = 21 min of game time at speed 4)")
+    pt.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="runs in parallel (default: the cores)")
+    pt.add_argument("--timeout", type=float, default=900.0, help="seconds a run may take before it is killed and counted as a hang (default 900)")
+    pt.add_argument("--out", help="output directory (default out/playtest/<time>): table.txt, results.csv, sessions/<map>-<seed>/ of the failures")
+    pt.add_argument("--install")
     sh = sub.add_parser("shell", help="the game as the original starts: videos, main menu, new game, quit (the default command)")
     sh.add_argument("--size", type=_size, default=(640, 480), help="640x480 (default), 800x600 or 1024x768; the menus are centred 640x480 pictures")
     sh.add_argument("--speed", type=int, choices=range(9), default=None, help="game speed 0-8 for this run (default: the settings file)")
@@ -639,6 +682,8 @@ def _dispatch(a, p):
         return campaign_cmd(a)
     if a.cmd == "play":
         return play_cmd(a, p)
+    if a.cmd == "playtest":
+        return playtest_cmd(a, p)
     if a.cmd == "shell":
         return shell_cmd(a, p)
     if a.cmd == "minimap":

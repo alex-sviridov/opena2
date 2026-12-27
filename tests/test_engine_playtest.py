@@ -1,0 +1,166 @@
+"""Automated playtests (docs/superpowers/specs/2026-12-27-playtest-automation-design.md): the checks, the monkey, the runner and the table.
+Synthetic worlds always run; one short monkey run on map 32 needs the install."""
+
+import json
+
+import numpy as np
+import pytest
+
+from allods2.formats import saves
+from engine import session
+from engine.__main__ import main
+from engine.playtest import checks as K
+from engine.playtest import immortal_system, runner
+from engine.playtest.monkey import Monkey
+from engine.sim import Simulation
+from engine.sim import commands as C
+from engine.sim import gear
+from engine.world import Player, Unit, UNIT_ID_BASE, World
+
+from helpers import needs_data
+
+
+def world(n=40):
+    w = World(np.zeros((n, n), np.uint16), np.zeros((n, n), np.int8), "syn", seed=3)
+    w._cost = np.full((n, n), 8, np.uint8)
+    w.players[1] = Player(1, 0, human=True)
+    w.players[2] = Player(2, 1)
+    return w
+
+
+def unit(w, uid, x, y, owner=1, hp=50, **kw):
+    u = Unit(UNIT_ID_BASE + uid, 1, owner, x, y, uid=uid, hp=hp, hp_max=hp, **kw)
+    w.add_unit(u)
+    return u
+
+
+def test_a_sound_world_has_no_findings_and_each_broken_rule_names_itself_once():
+    w = world()
+    a = unit(w, 1, 10, 10)
+    unit(w, 2, 12, 12, owner=2)
+    c = K.Checks(w)
+    assert c.run(w) == []
+    a.hp = a.hp_max + 5
+    a.mana, a.mana_max = -1, 10
+    w.players[1].gold = -4
+    names = [n for n, _ in c.run(w)]
+    assert names == ["bounds: hp above max", "bounds: mana out of range", "bounds: gold out of range"]
+    assert c.run(w) == []                                   # a name is reported once per run
+    a.x = 55                                                # off the map and off the cell index
+    assert any(n.startswith("consistency") or n.startswith("bounds: unit outside") for n, _ in c.run(w))
+
+
+def test_an_item_object_in_two_hands_is_found():
+    w = world()
+    a, b = unit(w, 1, 10, 10, human=True), unit(w, 2, 12, 12, human=True)
+    it = saves.Item(5, 1)
+    a.pack, b.pack = (it,), (it,)
+    assert [n for n, _ in K.Checks(w).run(w)] == ["items: one item in two places"]
+    b.pack = (saves.Item(5, 1),)
+    assert K.Checks(w).run(w) == []
+    assert [n for n, _ in K.Checks(w).findings(w)] == []
+    assert gear.EMPTY not in [x for x, _ in K.item_owners(w)]
+
+
+def test_stuck_means_three_game_minutes_without_a_kill_a_new_cell_or_a_goal():
+    w = world()
+    unit(w, 1, 10, 10)
+    c = K.Checks(w)
+    w.tick = K.STUCK_TICKS - 1
+    c.progress()
+    assert not c.stuck()
+    w.tick += 1
+    c.progress()
+    assert c.stuck()
+    c.note_goal()
+    assert not c.stuck() and c.goals == 1
+    w.tick += K.STUCK_TICKS - 1
+    w.players[1].kills_monsters += 1                        # a kill moves the clock
+    c.progress()
+    w.tick += 1
+    c.progress()
+    assert not c.stuck()
+
+
+def test_crash_key_names_exception_and_place_so_equal_crashes_are_one_line():
+    def boom():
+        return 1 // 0
+    try:
+        boom()
+    except ZeroDivisionError as e:
+        key = K.crash_key(e)
+    assert key.startswith("ZeroDivisionError at tests/test_engine_playtest.py:") and key.endswith("in boom")
+
+
+def test_the_oracles_refill_system_raises_the_party_to_full_hp_only():
+    w = world()
+    a, b, dead = unit(w, 1, 10, 10, hp=50), unit(w, 2, 12, 12, owner=2, hp=50), unit(w, 3, 14, 14, hp=50)
+    a.hp, b.hp, dead.hp = 7, 7, 0
+    immortal_system(w, [])
+    assert (a.hp, b.hp, dead.hp) == (50, 7, 0)
+
+
+def test_the_monkey_is_deterministic_valid_and_never_cheats():
+    def play(seed):
+        w = world()
+        for i in range(4):
+            unit(w, i + 1, 10 + 2 * i, 10, human=i < 2, mana=5, mana_max=5)
+        unit(w, 9, 30, 30, owner=2)
+        w.players[1].gold = 100
+        m, out = Monkey(seed), []
+        for w.tick in range(0, 4000):
+            out += m.commands(w)
+        return out, w
+    a, w = play(5)
+    b, _ = play(5)
+    assert a == b and a != play(6)[0] and len(a) > 100
+    assert w.rng.state == w.seed                            # the monkey's dice are its own
+    kinds = {type(c).__name__ for c in a}
+    assert "Cheat" not in kinds and {"MoveUnits", "AttackUnit", "SelectUnits", "Stop", "Guard", "StandStill", "Swarm", "Defend"} <= kinds
+    mine = {u.id for u in w.units.values() if u.owner == 1}
+    for c in a:
+        assert c.player_id == 1 and set(getattr(c, "unit_ids", ())) <= mine
+        assert session.decode_command(json.loads(json.dumps(session.encode_command(c)))) == c
+        for cell in [getattr(c, "cell", None)]:
+            assert cell is None or (8 <= cell[0] < 32 and 8 <= cell[1] < 32)
+
+
+def test_the_table_counts_outcomes_and_joins_equal_failures():
+    rs = [runner.Result("32", 1, "won", 900, 1.0), runner.Result("32", 2, "crash", 40, 0.5, [("KeyError at engine/x.py:3 in f", "KeyError: 4", 40)], "/s/32-2"),
+          runner.Result("50", 1, "crash", 60, 0.5, [("KeyError at engine/x.py:3 in f", "KeyError: 9", 60)], "/s/50-1"), runner.Result("50", 2, "stuck", 3000, 2.0, [], "/s/50-2")]
+    text = runner.table(rs)
+    assert "   2 x KeyError at engine/x.py:3 in f" in text and "map 32 seed 2 tick 40" in text
+    row = next(line for line in text.splitlines() if line.startswith("50"))
+    assert row.split()[1:7] == [".", ".", "1", "1", ".", "."]            # won, lost, stuck, crash, broken, hang
+    assert "/s/50-2" in text.split("stuck / hang sessions:")[1]
+
+
+def test_playtest_needs_a_player():
+    with pytest.raises(SystemExit) as e:
+        main(["playtest", "--maps", "32"])
+    assert e.value.code == 2
+
+
+@needs_data
+def test_a_monkey_run_on_map_32_keeps_a_session_that_replays(tmp_path):
+    r = runner.run_one("32", 2, ticks=2500, immortal=True, out=str(tmp_path), fork_every=1024, keep=True)
+    assert r.map == "32" and r.outcome in ("ticks", "won", "lost", "stuck") and not r.findings, r.findings
+    assert r.session and runner.verify(r.session) == "ok"
+    s = json.loads((tmp_path / "32-2" / "session.json").read_text())
+    assert s["immortal"] and s["player"] == "monkey" and [m[0] for m in s["marks"]] == list(range(1024, r.tick + 1, 1024)) and s["commands"]
+
+
+@needs_data
+def test_a_crash_in_a_step_leaves_a_session_that_crashes_again(tmp_path, monkeypatch):
+    from engine.sim import vitals
+    real = vitals.vitals_system
+
+    def bad(world, commands):
+        if world.tick == 300:
+            raise KeyError("boom")
+        real(world, commands)
+    monkeypatch.setattr(vitals, "vitals_system", bad)
+    monkeypatch.setattr("engine.sim.simulation.vitals_system", bad)
+    r = runner.run_one("32", 1, ticks=2000, out=str(tmp_path))
+    assert r.outcome == "crash" and r.tick == 300 and r.findings[0][0].startswith("KeyError at tests/test_engine_playtest.py:") and r.session
+    assert runner.verify(r.session).startswith("ok (crashes again: KeyError")
