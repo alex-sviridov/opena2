@@ -471,11 +471,16 @@ class Bot:
         if "transfer" in p:
             return self.transfer(world, free, units, *p["transfer"])
         hero = p.get("carrier") or next((u for u in units if u.human), None)
-        if "pickup" in p and hero is not None and hero.id in free and not self.busy(hero) and world.items_at(*cell) and self.tries.get(cell, 0) < TRIES:
+        if "pickup" in p and hero is not None and hero.id in free and not self.busy(hero) and world.items_at(*cell) and self.tries.get(cell, 0) < TRIES \
+                and not self.recent(world, hero, ("pickup", cell)):          # the order starts at the next group pass: not counted twice before it has begun
             self.tries[cell] = self.tries.get(cell, 0) + 1
+            self.give(world, [hero], ("pickup", cell))
             free.pop(hero.id)
             self.say(world, "goal", "unit %#x takes the sack at %s" % (hero.id, cell))
             return [C.PickUp(self.pid, (hero.id,), cell)]
+        if "pickup" in p and hero is not None and hero.id in free and (hero.order == gear.PICK_ORDER or hero.mode_loot or hero.mode_pick or self.recent(world, hero, ("pickup", cell))):
+            free.pop(hero.id)                                    # on its way to the sack by the pickup order: a move order to the same cell would end it as a plain walk
+            units = [u for u in units if u is not hero]
         if "use" in p and hero is not None and hero.id in free and cheb(hero.x, hero.y, *cell) <= 4 and not self.busy(hero) and world.tick - self.last_use >= 64:
             self.last_use = world.tick
             free.pop(hero.id)
