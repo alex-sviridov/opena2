@@ -218,3 +218,75 @@ def test_mage_dmg_row_is_absent_without_a_damaging_staff_spell():
     assert I.staff_damage(w, m, I.combat_of(w, m)) is None
     f = hero(w, 10, 6, 6)                                          # a fighter keeps the weapon Dmg / Attack rows
     assert any(x.text == "t19" and x.y == 0x62 for x in I.text_rows(w, f, TEXTS, NAMES, 1))
+
+
+# --- tooltips of the rows (`FUN_0046b9f0`, ui-layout 11.1b) -------------------------------------------------------------------------------
+
+SPELL = MainText(["s%d" % n for n in range(1, 40)])
+
+
+def tip(x, y, d=7, human=True, hero=True, own=True, type_id=0x11, spells=0):
+    return I.row_tip(x, y, d, TEXTS, SPELL, human, hero, own, type_id, spells)
+
+
+def test_every_row_of_the_own_hero_has_its_text():
+    assert [tip(6, 0x2C + 10 * k) for k in range(4)] == ["t9b", "t9c", "t9d", "t9e"]
+    assert [tip(0x50, y) for y in (0x2C, 0x3F, 0x40, 0x53)] == ["t9f", "t9f", "ta0", "ta0"]
+    assert [tip(x, y) for x in (0x49, 0x4B) for y in (0x58, 0x62)] == ["ta1", "ta2", "ta3", "ta4"]
+    assert (tip(6, 0x70), tip(0x4A, 0x70), tip(0x10, 0xAE), tip(0x8F, 0xBA)) == ("ta8", "ta9", "ta5", "taa")
+    assert [tip(6, 0x7A + 10 * k) for k in range(5)] == ["tab", "tac", "tad", "tae", "taf"]
+    assert [tip(0x50, 0x7A + 10 * k) for k in range(5)] == ["tb0", "tb1", "tb2", "tb3", "tb4"]
+    assert [tip(0x40, y) for y in (0xC8, 0xD2)] == ["ta6", "ta7"]
+
+
+def test_the_points_between_the_rows_have_no_text():
+    for x, y in ((6, 0x2B), (6, 0x54), (0x4A, 0x58), (6, 0x6C), (6, 0x6F), (6, 0xAC), (0xF, 0xAE), (0x90, 0xAE), (0x20, 0xB8), (0x20, 0xC4), (0x28, 0xC8), (0x78, 0xC8), (0x40, 0xDC),
+                 (0x9F, 0x2C), (-1, 0x2C), (6, 0x12)):
+        assert tip(x, y) == "", (x, y)
+    assert tip(0x9E, 0x2C) == "t9f"
+
+
+def test_the_skill_texts_follow_the_type_id_and_win_over_the_resistance_column():
+    assert tip(6, 0x7A, type_id=0x17) == tip(6, 0x7A, type_id=0x18) == "tb0" and tip(6, 0x7A, type_id=0x16) == "tab"
+    assert tip(0x4F, 0x7A) == "tab" and tip(0x4F, 0x7A, d=6) == "tb0"            # x 0x4a..0x4f: the skills at level 7, the resistances at 6
+
+
+def test_the_detail_level_hides_the_texts():
+    at = {(0x50, 0x2C): 1, (0x40, 0xC8): 2, (6, 0x58): 3, (0x4B, 0x58): 4, (6, 0x2C): 5, (6, 0x70): 6, (0x4A, 0x70): 6, (0x50, 0x7A): 6, (6, 0x7A): 7}
+    for p, need in at.items():
+        assert [bool(tip(*p, d=d)) for d in range(8)] == [d >= need for d in range(8)], p
+
+
+def test_monsters_and_foreign_heroes():
+    mon_ = dict(human=False, hero=False, own=False)
+    assert tip(6, 0x70, **mon_) == "tbc" and tip(0x20, 0xAE, **mon_) == ""
+    assert tip(0x20, 0xAE, own=False) == tip(0x20, 0xBA, own=False) == "" and tip(6, 0x2C, own=False) == "t9b"
+    assert tip(0x20, 0xAE, d=0, spells=1 << 1 | 1 << 5, **mon_) == "tc0#s1,#s5"      # at any detail level
+    assert tip(0x20, 0xAE, spells=2) == "ta5" and tip(0x20, 0xBA, spells=2, **mon_) == ""       # a hero's Weight
+
+
+def test_the_spell_list_breaks_after_a_seventh_of_the_names():
+    lines = lambda n: I.spell_list(((1 << n) - 1) << 1, TEXTS, SPELL).split("#")[1:]
+    assert len(lines(7)) == 7 and lines(7)[0] == "s1," and lines(7)[-1] == "s7"
+    assert lines(8) == ["s1, s2,", "s3, s4,", "s5, s6,", "s7, s8"]
+    assert lines(15)[0] == "s1, s2, s3," and lines(1) == ["s1"]
+
+
+def test_the_text_mode_and_the_extra_panel_of_a_mission_answer_for_one_unit():
+    from engine.ui import GameUi, Layout
+    w = world()
+    a, b = hero(w, 1, 5, 5), hero(w, 2, 6, 5, owner=2)
+    ask = lambda ui, x, y, hover=None: I.panel_tip(ui, w, hover, (x, y), SPELL)
+    small, big = (GameUi(Layout.for_size(*size), w, 1, TEXTS, MainText(), MainText()) for size in ((640, 480), (1024, 768)))
+    r, e = small.layout.info_panel.rect, big.layout.extra_text
+    w.players[1].selection = (a.id,)
+    assert ask(small, r.x + 0x20, r.y + 2 + 0xAE) == ""                            # the picture mode
+    small.toggle_mode()
+    assert ask(small, r.x + 0x20, r.y + 2 + 0xAE) == "ta5" and ask(small, r.x + 0x20, r.y + 1 + 0xAE) == ""
+    assert ask(small, r.x + 0x20, r.y + 2 + 0xAE, hover=b.id) == ""                # the hovered foreign hero is shown: no Weight row
+    assert ask(small, r.x - 1, r.y + 0x30) == ""
+    assert ask(big, e.x + 0x20, e.y + 2 + 0xBA) == "taa"
+    p = big.layout.info_panel.rect
+    assert ask(big, p.x + 0x20, p.y + 2 + 0xBA) == ""                              # 1024x768: window 7 keeps the picture
+    w.players[1].selection = (a.id, b.id)
+    assert ask(small, r.x + 0x20, r.y + 2 + 0xAE) == "" == ask(big, e.x + 0x20, e.y + 2 + 0xAE)

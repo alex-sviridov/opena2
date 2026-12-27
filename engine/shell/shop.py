@@ -1,6 +1,6 @@
 """The shop window (L8, docs/engine/town-shop.md; `engine.shop` is the pure model): the stock panel with the shown shelf, the shopkeeper picture whose four shelves are clicked, the
-table, the shown hero's pack, the buttons panel (Cancel / Buy / Sell / Exit with the gold and the two totals) and the unit info panel with the hero's paper doll and its two arrows,
-all at the 640x480 window origin `O`.
+table, the shown hero's pack, the buttons panel (Cancel / Buy / Sell / Exit with the gold and the two totals) and the unit info panel (window 7) with the hero's paper doll or, in the text
+mode, his statistics rows, its mode button (`+0x70`, one flag with the inn and the missions: `Shell.panel`) and its two arrows, all at the 640x480 window origin `O`.
 
 Input as the exe's: a press on an item cell takes one piece (Shift: the stack) into the cursor, the release over a region drops it (refused drops return it with the nofit sound), a
 button acts on the release over the pressed one (Cancel / Exit also play their sound on the press), a click on a shelf of the picture shows it, ESC = Exit (the table is returned).
@@ -14,6 +14,7 @@ from allods2.text import decode_text
 from engine import inn as I
 from engine import shop as P
 from engine import townscene as TS
+from engine.ui.info import SPELL_NAMES
 from engine.ui.orders import MainText
 
 from engine import shopkeeper as K
@@ -27,7 +28,8 @@ from .tipswin import TipsWindow
 BASE = "graphics/interface/"
 ART = {1: BASE, 2: BASE + "shop_kaarg/", 3: BASE + "shop_druid/"}
 MAIN_PIC = {1: BASE + "shopanim/shopmain.bmp", 2: BASE + "shop_kaarg/shopmain.bmp", 3: BASE + "shop_druid/shopmain.bmp"}
-HERO_BACK = "graphics/interface/HumanBackR.bmp"
+HERO_BACK, HERO_BACK_TEXT = "graphics/interface/HumanBackR.bmp", "graphics/interface/TextBackR.bmp"
+MODE_FILES = ("graphics/interface/TextMode.bmp", "graphics/interface/HumanMode.bmp")        # drawn in text mode / picture mode at (0x80, 4) of the panel (`0x4af659`-`0x4af6d3`)
 ARROW_FILES = ("graphics/interface/ar1.bmp", "graphics/interface/ar2.bmp")
 INV_ARROWS = ("graphics/interface/InvArrow1.bmp", "graphics/interface/InvArrow2.bmp")
 INV_FRAME = "graphics/interface/InvFrame.bmp"
@@ -53,6 +55,11 @@ class Shop(DollTips, Screen):
         self.clip = None
 
     @property
+    def info_text(self):
+        """The text mode of the unit info panel."""
+        return self.shell.panel.text
+
+    @property
     def core(self):
         return self.shell.town_core()
 
@@ -62,6 +69,8 @@ class Shop(DollTips, Screen):
         core = self.core
         fs = sh.fs
         self.main = MainText.load(fs) if fs is not None else MainText()
+        self.unit_names = MainText.load(fs, "main/text/unitname.txt") if fs is not None else MainText()
+        self.spell_names = MainText.load(fs, SPELL_NAMES) if fs is not None else MainText()
         self.town_lines = []
         if fs is not None:
             try:
@@ -120,7 +129,10 @@ class Shop(DollTips, Screen):
         return x - ox, y - oy
 
     def doll_slot(self, x, y):
-        """The equipment slot index under a point of the info panel (the doll's hit mask: id = slot + 1, the body 0), None for none."""
+        """The equipment slot index under a point of the info panel (the doll's hit mask: id = slot + 1, the body 0), None for none and in the text mode
+        (`0x4af120`: `+0x70 != 0`)."""
+        if self.info_text:
+            return None
         ix, iy, _, _ = P.INFO_PANEL
         return self.hero_slot(self.state.entry(), x - ix, y - iy - 2)
 
@@ -137,6 +149,8 @@ class Shop(DollTips, Screen):
         for k, r in enumerate(P.ARROWS):
             if P.rect_has(r, x, y):
                 return ("arrow", k)
+        if P.rect_has(I.MODE_BUTTON, x, y):
+            return ("mode",)
         if P.rect_has(P.INFO_PANEL, x, y):
             s = self.doll_slot(x, y)
             return ("cell", P.KIND_EQUIP, s) if s is not None else ("region", P.KIND_EQUIP)
@@ -166,12 +180,14 @@ class Shop(DollTips, Screen):
 
     def point_of(self, what, *args):
         """Screen coordinates of the middle of a button / arrow / cell / shelf (tests, scripted clicks): `point_of("button", i)`, `("arrow", k)`, `("cell", kind, k)` (k = the cell on screen
-        0..), `("shelf", i)`, `("doll",)`."""
+        0..), `("shelf", i)`, `("mode",)`, `("doll",)`."""
         ox, oy = self.origin
         if what == "button":
             r = P.BUTTONS[args[0]]
         elif what == "arrow":
             r = P.ARROWS[args[0]]
+        elif what == "mode":
+            r = I.MODE_BUTTON
         elif what == "cell":
             kind, k = args
             if kind >= P.KIND_SHELF:
@@ -238,7 +254,12 @@ class Shop(DollTips, Screen):
         for k, r in enumerate(P.ARROWS):
             if P.rect_has(r, x, y):
                 return line((P.T_PREV, P.T_NEXT)[k])
+        if P.rect_has(I.MODE_BUTTON, x, y):
+            return line(P.T_PICTURE if self.info_text else P.T_STATS)
         if P.rect_has(P.INFO_PANEL, x, y):
+            if self.info_text:                                                      # the statistics rows (`FUN_0046b9f0`), the row point as the mission's and the inn's
+                entry = st.entry()
+                return I.hero_tip(self.assets, entry, x - P.INFO_PANEL[0], y - P.INFO_PANEL[1] - 2, self.main, self.spell_names) if entry is not None and self.assets is not None else ""
             s = self.doll_slot(x, y)
             return self.item_tip(st.item_at(P.KIND_EQUIP, s)) if s is not None else ""
         return ""
@@ -273,6 +294,9 @@ class Shop(DollTips, Screen):
             if h[0] == "arrow" and down[0] == "arrow":
                 self.shell.play(CLICK_UI)
                 st.hero_prev() if h[1] == 0 else st.hero_next()
+            elif h == ("mode",) and h == down:
+                self.shell.play(CLICK_UI)
+                self.shell.panel.toggle()
             elif h[0] == "sarrow" and h == down:
                 self._scroll("stock", -1 if h[1] == 0 else 1, P.STOCK_COLS, len(st.shelf_items()), P.STOCK_COLS * P.STOCK_ROWS)
             elif h[0] == "tarrow" and h == down:
@@ -302,6 +326,8 @@ class Shop(DollTips, Screen):
     def _drop(self, h):
         """The release of the carried item (`0x4b25cb`): over a region its rules, anywhere else it returns."""
         st = self.state
+        if h is not None and h[0] in ("arrow", "mode"):
+            h = ("region", P.KIND_EQUIP)                  # window 7's release tests the carried item before its buttons and never the mode (`0x4aebc8`): the whole panel equips
         if h is None or h[0] not in ("cell", "region"):
             st.carried = None
             return
@@ -358,6 +384,13 @@ class Shop(DollTips, Screen):
             except Exception:                           # noqa: BLE001  the picture is decoration
                 self.portrait_cache[key] = None
         return self.portrait_cache[key]
+
+    def _hero_rows(self, entry):
+        """The hero's statistics rows of this frame; not cached: the deal changes his equipment, pack (weight) and spells in place."""
+        try:
+            return I.hero_rows(self.assets, entry, self.main, self.unit_names) if self.assets is not None else []
+        except Exception:                           # noqa: BLE001  the rows are decoration
+            return []
 
     def _cell(self, ops, rect, item, back, side, ox, oy):       # `back` = the panel kind; a shop-owned item (stock, a "buy" lot) is a shelf item (`+0x18` 5..8, INFERRED for the lot)
         """One item cell, everything one pixel below the cell top as the exe draws it (`FUN_004b18e2`): the background, the picture, the price bar (60 x 10 at the cell's right end, frame
@@ -431,9 +464,13 @@ class Shop(DollTips, Screen):
             ops.append(Text("%d" % numbers[i], ox + nx, oy + ny, 4, colour, 0xA, 1))
         # the unit info panel (window 7)
         ix, iy, _, _ = P.INFO_PANEL
-        ops.append(Image(HERO_BACK, ox + ix, oy + iy))
+        ops.append(Image(HERO_BACK_TEXT if self.info_text else HERO_BACK, ox + ix, oy + iy))
+        ops.append(Image(MODE_FILES[0 if self.info_text else 1], ox + ix + 0x80, oy + iy + 4, True))
         entry = st.entry()
-        if entry is not None:
+        if entry is not None and self.info_text:
+            for text, x, y, flags, table in self._hero_rows(entry):
+                ops.append(Text(text, ox + ix + x, oy + iy + y, 2, table, flags, 1))
+        elif entry is not None:
             spec = self._portrait(("h", entry.number, id(entry.state), tuple(i.code for i in entry.state.equipment) if entry.state is not None else ()),
                                   lambda: I.hero_portrait(self.assets, entry))
             if spec is not None:

@@ -93,10 +93,10 @@ Engine: `engine.inn.Ambient` (`_druid`, `_kaarg`, `objects()`), drawn by `engine
 
 ## 3f. Tooltips (CONFIRMED slot 5 routines)
 
-* Info panel (`0x4ae232`, the mission's window 7): previous / next hero arrow main `0x34` / `0x35`; the mode button `0xc` in text mode, `0xd` in picture mode; in picture mode the item under the pointer on the hero's doll (`FUN_0043901f`).
-* Left sheet (`0x495bfd`): the item on the selected person's doll, the hit mask read at (x - 12, y - 240).
+* Info panel (`0x4ae232`, the mission's window 7): previous / next hero arrow main `0x34` / `0x35`; the mode button `0xc` in text mode, `0xd` in picture mode; in picture mode the item under the pointer on the hero's doll (`FUN_0043901f`), in text mode the texts of the statistics rows ([ui-layout 11.1b](ui-layout.md), point (x - 480, y - 240)).
+* Left sheet (`0x495bfd`), campaign only: inside (0, 0, 160, 238) the same row texts, asked at the window point itself although the rows are drawn at x + 12 (so every rect lies 12 px left of its row, and 2 px above the info panel's rule; the exe's own offset, kept), none for a creature with `+0x1b8 & 0x40`; the persons' owner is player 0, so all rows answer but the hero's Weight and XP. Below: the item on the selected person's doll, the hit mask read at (x - 12, y - 240).
 * The three buttons, the figures and the tips window have none.
-* Not built: the statistics rows (`0x46b9f0`, info panel in text mode and the left sheet) and the award cells of the centre panel (`0x4995da`).
+* Not built: the award cells of the centre panel (`0x4995da`).
 
 Engine: `Inn.tooltip_text` over `tips.DollTips` ([shell 5.1](shell.md)).
 

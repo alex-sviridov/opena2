@@ -219,7 +219,12 @@ def test_the_dolls_of_the_inn_name_the_items_worn():
     cur.state.sel = human
     assert texts(12, 240, 160, 240)
     sh.panel.toggle()
-    assert not texts(ix, iy + 40, iw, 160)                                            # text mode: no doll
+    line = cur.main.line                                                              # text mode: the rows (`FUN_0046b9f0`), no doll
+    assert texts(ix, iy, iw, ih) == {line(k) for k in (0xC, 0x34, 0x35, *range(0x9B, 0xB5))}
+    assert cur.tooltip_text(local(cur, ix + 6, iy + 2 + 0x2C)) == line(0x9B) and cur.tooltip_text(local(cur, ix + 6, iy + 1 + 0x2C)) == ""
+    sheet = texts(0, 0, 160, 238)                                                     # the left sheet: the point is not shifted by the rows' 12 px; no Weight / XP of a stranger
+    assert {line(k) for k in range(0x9B, 0xA5)} <= sheet and not sheet & {line(0xA5), line(0xAA)}
+    assert cur.tooltip_text(local(cur, 0x4F, 0x2C)) == line(0x9B) and cur.tooltip_text(local(cur, 0x50, 0x2C)) == line(0x9F)
     px, py = next((x, y) for x in range(12, 172, 3) for y in range(240, 480, 3) if cur.tooltip_text(local(cur, x, y)))
     sh.handle(Move(*local(cur, px, py)))
     sh.update(500)

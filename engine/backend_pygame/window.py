@@ -6,14 +6,16 @@ import warnings
 
 import pygame
 
+from allods2.common import as_fs
+
 from engine.sim import DEFAULT_SPEED, CommandQueue, SetAutoCast, SetFormation, SetRetreatMode, Simulation, TickClock, tick_period_ms
 from engine.sim import ai as ai_mod
 from engine.sim import spells as spell_mod
-from engine.ui import (CursorInput, CursorState, DebugFlags, Layout, MinimapPanel, OrderInput, ScrollInput,
+from engine.ui import (CursorInput, CursorState, DebugFlags, Layout, MainText, MinimapPanel, OrderInput, ScrollInput,
                        SelectionInput, bar, choose_cursor, choose_minimap_cursor, drain_no_way, level_up_messages, target_cell)
 from engine.ui.book import button_text as book_button_text, draw_views
 from engine.ui.pack import KIND_SLOT, button_text as pack_button_text, doll_tip
-from engine.ui.info import is_hero, is_hostile
+from engine.ui.info import SPELL_NAMES, is_hero, is_hostile, panel_tip
 from engine.ui.selection import band_lines, drag_nonempty
 from engine.ui.widgets import info_button_rect
 from engine.ui.spellbook import auto_slot_mask, scroll_index, selection_item_mask, selection_slot_mask
@@ -198,17 +200,15 @@ def ai_overlay(world, debug, selection):
 
 def spells_txt_lines(fs):
     """The lines of main/text/spells.txt (`FUN_00474733`: `Name (Type)#Description` per slot), None without the file."""
-    from allods2.common import as_fs
-
-    from engine.ui import MainText
     try:
         return MainText.load(as_fs(fs), "main/text/spells.txt").lines
     except (OSError, KeyError, FileNotFoundError):
         return None
 
 
-def hover_text(ui, ordering, world, selection, sel_state, cast_enabled, pos, spell_lines):
-    """The tooltip text under `pos`: the open spell book's slot, the info panel's book button, else the command bar's cell."""
+def hover_text(ui, ordering, world, selection, sel_state, cast_enabled, pos, spell_lines, hover=None, spell_names=None):
+    """The tooltip text under `pos`: the open spell book's slot, the info panel's buttons, doll item or statistics row (`hover` = the object under the mouse,
+    `spell_names` = `main/text/spell.txt`), else the command bar's cell."""
     if ui.frozen:
         return ui.modal_tip(pos)
     if ui.pack.carried is not None:
@@ -228,6 +228,9 @@ def hover_text(ui, ordering, world, selection, sel_state, cast_enabled, pos, spe
     slot = ui.doll_slot_at(pos)
     if slot >= 0:
         return doll_tip(world, ui, slot)
+    row = panel_tip(ui, world, hover, pos, spell_names) if spell_names is not None else ""
+    if row:
+        return row
     return bar_text(ui.layout, pos, sel_state, cast_enabled, ui.main)
 
 
@@ -355,6 +358,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
     tips = TooltipTimer()
     text_measure_font2 = lambda t: text_measure(t, 2)       # tooltips use font2 (`FUN_00427999`)
     spell_lines = spells_txt_lines(assets.fs)
+    spell_names = MainText.load(as_fs(assets.fs), SPELL_NAMES)      # names only: the "Spells: " row's tooltip
 
     def minimap_left(pos):
         """Left press or drag over the minimap (R 1.6): an order inside the image with own units selected."""
@@ -598,7 +602,7 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
         book_views = draw_views(ui.book, ordering, world, player.selection, sel_state == "own") if ui.book.open else None
         pack_view = ui.pack.views(world, mouse) if ui.pack.open else None
         buttons = pygame.mouse.get_pressed()
-        tip = tips.update(dt, mouse, lambda p: hover_text(ui, ordering, world, player.selection, sel_state, cast_enabled, p, spell_lines), text_measure_font2, layout.size, ui.frozen and ui.modals.top.kind != "gold",
+        tip = tips.update(dt, mouse, lambda p: hover_text(ui, ordering, world, player.selection, sel_state, cast_enabled, p, spell_lines, hover, spell_names), text_measure_font2, layout.size, ui.frozen and ui.modals.top.kind != "gold",
                           left=bool(buttons[0]), right=bool(buttons[2]))
         iface.draw(screen, caches, build_terrain_items(terrain_view, camera, world.tick, items.lights), items, camera,
                    world, player_id, minimap, panel, None, lines or None, numbers, hover, ui,

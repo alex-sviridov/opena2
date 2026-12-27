@@ -400,6 +400,72 @@ def test_screen_refused_drop_plays_nofit_and_a_shelf_click_selects():
     assert sh.name == "town" and "sfx/out.wav" in sounds
 
 
+def test_the_mode_button_toggles_the_shared_flag_and_the_text_mode_has_no_doll():
+    from engine.shell.events import Move, Press, Release
+    sh, g, sounds = shop_shell()
+    cur = sh.current
+    st, at = cur.state, cur.point_of("mode")
+    assert not cur.info_text
+    click(sh, at)
+    assert cur.info_text and sh.panel.text and sounds[-1] == 1
+    cur.scene()
+    x, y = cur.point_of("doll")
+    assert cur.hit(x, y) == ("region", P.KIND_EQUIP)
+    got = []
+    st.drop, real = lambda kind, index: got.append((kind, index)) or [], st.drop
+    st.stock.shelves[0] = [item(SWORD, 1, 30)]
+    st.stock.flags = [0x400000, 0, 0, 0]
+    cx, cy = cur.point_of("cell", P.KIND_SHELF, 0)
+    for to in ((x, y), at, cur.point_of("arrow", 0)):                 # the carried item goes to the panel before its buttons (`0x4aebc8`)
+        for ev in (Move(cx, cy), Press(cx, cy), Move(*to), Release(*to)):
+            sh.handle(ev)
+        st.carried = None
+    assert got == [(P.KIND_EQUIP, -1)] * 3 and cur.info_text
+    st.drop = real
+    click(sh, at)
+    assert not cur.info_text
+
+
+@needs_install
+def test_the_text_mode_shows_the_heros_rows_with_their_texts():
+    pytest.importorskip("pygame")
+    import numpy as np
+    from engine.backend_pygame.shell import screenshot
+    from engine.shell import Services, Shell, Text
+    from engine.shell.events import Move
+    from shell_scenarios import click_region, map_walk
+    sh = Shell(GFS, services=Services(log=lambda s: None))
+    sh.campaign = g = CampaignGame(INSTALL)
+    g.new_game(visit=False)
+    g.camp.available = [(C.TOWN, 1)]
+    g.camp.enter((C.TOWN, 1))
+    sh.rng = random.Random(1)
+    sh.start("locations")
+    map_walk(sh, (C.TOWN, 1))
+    click_region(sh, 1)
+    cur = sh.current
+    cur.hint = False
+    ox, oy = cur.origin
+    ix, iy, _, _ = P.INFO_PANEL
+    line = cur.main.line
+    assert cur.tooltip_text(cur.point_of("mode")) == line(P.T_STATS)
+    picture = screenshot(sh).copy()
+    click(sh, cur.point_of("mode"))
+    assert cur.tooltip_text(cur.point_of("mode")) == line(P.T_PICTURE)
+    rows = {(o.text, o.x - ox - ix, o.y - oy - iy) for o in cur.scene().ops if isinstance(o, Text)}
+    assert {(line(0x0F), 6, 0x2C), (line(0x13), 0x73, 0x2C), (line(0x23), 0x10, 0xAE)} <= rows
+    pos = (ox + ix + 0x20, oy + iy + 2 + 0xAE)
+    assert cur.tooltip_text(pos) == line(0xA5)
+    sh.handle(Move(*pos))
+    before = screenshot(sh).copy()
+    assert (before != picture).any()
+    sh.update(500)
+    tip = cur.tip_timer.tip
+    ys, xs = np.nonzero((screenshot(sh) != before).any(axis=2))
+    assert " ".join(tip.lines).split() == line(0xA5).replace("#", " ").split()
+    assert ys.size and xs.min() >= tip.x and xs.max() <= tip.right and ys.min() >= tip.y and ys.max() <= tip.bottom
+
+
 @needs_install
 def test_render_each_shop_and_stock_of_a_real_visit():
     pytest.importorskip("pygame")

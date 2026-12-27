@@ -48,7 +48,7 @@ Single player only (`client+0x5d8 == 2`). Names of fields are ours; offsets and 
 | **`+0x104`, `+0x108`, `+0x10c`** | **the inns** | **`&= ~4`**, `FUN_004167c2`, `FUN_004924cd` unless `+0x5d8 == 2` | `0x48b885` -> `0x48bb13` `\|= 4` |
 | `+0x36c` | character generator (`0x42d39d`) | `&= ~0x200`, `0x446` = back | `0x48f4c1` |
 | `+0x374` | PreCreate (`0x43270d`) | `&= ~0x800` | `0x48f613` |
-| `+0x370` | `0x431565` panel | `&= ~0x400` | `0x48b128` |
+| `+0x370` | `0x431565` panel (the network character selection, INFERRED multiplayer only) | `&= ~0x400` | `0x48b128` |
 | `+0xf0` | world map (`0x46e66b`) | `&= ~0x10` | `0x48b49b` |
 | `+0x130` | `0x43b9d7`-class window at `+0x130` (hall of fame / credits, `0x493da0` decides the next screen) | `&= ~0x40`, then post `0x429` or `0x421` | `0x48be88` |
 | `+0x3c8` | `&= ~0x8000` | | `0x48b353` |

@@ -11,6 +11,7 @@ from allods2.graphics.paperdoll import TWO_HANDED_CLASSES, doll_layer_order, dol
 from engine.sim import combat as combat_mod
 from engine.sim import combatstats
 from engine.sim import gear as gear_mod
+from engine.sim import spells as spells_mod
 from engine.sim import xp as xp_mod
 from engine.sim.ai.perception import at_war
 
@@ -389,6 +390,74 @@ def sight_word(u, st):
 def xp_shown(u):
     """Client `+0x110` = the sum of the five XP pools `+0x16c..+0x17c` (server `+0x240..+0x250`, one per school, ui-layout 11.1)."""
     return sum(u.xp) if u.xp else u.xp_total
+
+
+# --- tooltips of the text rows -----------------------------------------------------------------------------------------------------
+
+TIP_ATTRS, TIP_VITALS, TIP_ATTACK, TIP_DEFENCE = 0x9B, 0x9F, 0xA1, 0xA3        # main.txt: Body..Spirit; Health, Mana; Dmg, Attack; Absorb, Defense
+TIP_WEIGHT, TIP_SIGHT, TIP_SKILLS, TIP_RESISTS, TIP_XP = 0xA5, 0xA6, 0xA8, 0xA9, 0xAA     # Sight, Speed = 0xa6, 0xa7; 0xa8 / 0xa9 = the two orange headers
+TIP_FIGHTER, TIP_MAGIC, TIP_MONSTER, TIP_SPELLS = 0xAB, 0xB0, 0xBC, 0xC0        # the five weapon skills; Fire..Astral (a mage's skills and every resistance); a monster's Resistance header; "Spells: "
+SPELLS_PER_ROW = 7
+SPELL_NAMES = "main/text/spell.txt"               # `FUN_00474733` on `0x6226e0`: line n - 1 = the name of spell n
+
+
+def spell_list(mask, main, spell_names):
+    """`0x46b9f0`, tail: main 0xc0, a line break, the names (`spell.txt` line n - 1) of the spells n of the mask; a break after every `(count - 1) // 7 + 1` names."""
+    known = [n for n in range(1, 32) if mask >> n & 1]
+    per = (len(known) - 1) // SPELLS_PER_ROW + 1
+    out = main.line(TIP_SPELLS) + "#"
+    for i, n in enumerate(known):
+        out += (",#" if i % per == 0 else ", ") if i else ""
+        out += spell_names.line(n - 1)
+    return out
+
+
+def row_tip(x, y, d, main, spell_names, human, hero, own, type_id, spells):
+    """`FUN_0046b9f0` (CONFIRMED, ui-layout 11.1b): the text of the statistics row under the point (x, y) of `FUN_0046aa1d`'s rows, '' for none; the tests in the exe's order, the first
+    match wins.  `d` = `detail`, `human` / `hero` = `+0x1b8 & 0x11` / `& 1`, `own` = the owner is the viewer, `spells` = the spell-number mask `+0x1c`."""
+    if not 0 <= x <= 0x9E:
+        return ""
+    line = main.line
+    if 0x2C <= y < 0x54:
+        if x < 0x50:
+            return line(TIP_ATTRS + (y - 0x2C) // 10) if d >= 5 else ""
+        return line(TIP_VITALS + (y - 0x2C) // 20) if d >= 1 else ""
+    if 0x58 <= y < 0x6C and x != 0x4A:
+        if x < 0x4A:                                    # no mage test: the two texts answer where a mage's sheet has no row
+            return line(TIP_ATTACK + (y - 0x58) // 10) if d >= 3 else ""
+        return line(TIP_DEFENCE + (y - 0x58) // 10) if d >= 4 else ""
+    if 0xC8 <= y < 0xDC:
+        return line(TIP_SIGHT + (y - 0xC8) // 10) if d >= 2 and 0x28 < x < 0x78 else ""
+    if 0x70 <= y < 0x7A and d >= 6:                     # the skills header answers one level before it is drawn
+        return line(TIP_RESISTS if x >= 0x4A else TIP_SKILLS if human else TIP_MONSTER)
+    if 0x7A <= y < 0xAC:
+        k = (y - 0x7A) // 10
+        if d >= 7 and x < 0x50:                         # to 0x4f: over the first pixels of the resistance labels too
+            return line((TIP_MAGIC if type_id in (0x17, 0x18) else TIP_FIGHTER) + k)
+        return line(TIP_MAGIC + k) if d >= 6 and x >= 0x4A else ""
+    if 0x10 <= x < 0x90:
+        if hero:
+            return "" if not own else line(TIP_WEIGHT) if 0xAE <= y < 0xB8 else line(TIP_XP) if 0xBA <= y < 0xC4 else ""
+        if spells and 0xAE <= y < 0xB8:                 # no detail test: a caster of any known level tells its spells
+            return spell_list(spells, main, spell_names)
+    return ""
+
+
+def unit_tip(world, viewer, u, x, y, main, spell_names, know_all=False, knowledge=None):
+    """`row_tip` of unit `u`: the one text function of every window that draws `text_rows` (window 7 in the mission, shop and inn, window 8, the inn's left sheet)."""
+    return row_tip(x, y, detail(world, viewer, u, know_all, knowledge), main, spell_names, is_human(u), is_hero(u), u.owner == viewer, u.type_id, spells_mod.known_mask(u))
+
+
+def panel_tip(ui, world, hover, pos, spell_names):
+    """The row text under the screen point `pos` in the mission (`ui` = `GameUi`): window 7 in the text mode (`0x4ae232`) and the extra panel (window 8, `0x4b0e39`), one shown unit only
+    (`view+0x140 == 1`); both take 2 from y after making the point relative.  '' for a structure, none, several, and outside the two."""
+    lay = ui.layout
+    for r in ((lay.info_panel.rect if ui.shown_mode == MODE_TEXT else None), lay.extra_text):
+        if r is None or not r.contains(*pos):
+            continue
+        kind, u = selection_summary(world, ui.player_id, hover, ui.frozen)
+        return unit_tip(world, ui.player_id, u, pos[0] - r.x, pos[1] - r.y - 2, ui.main, spell_names, ui.know_all, ui.knowledge) if kind == "unit" else ""
+    return ""
 
 
 def count_rows(kind, n, texts):

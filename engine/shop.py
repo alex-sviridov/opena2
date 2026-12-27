@@ -51,7 +51,7 @@ SHELF_RECTS_BY_TOWN = {1: SHELF_RECTS,
 # Tooltips (shop-tooltips-rea.md, CONFIRMED slot 5 of every panel): main.txt lines; the keeper rect (panel-relative l, t, w, h) answers `T_KEEPER` outside the shelves.
 KEEPER_RECT = {1: (110, 110, 80, 185), 2: (125, 113, 72, 96), 3: (197, 89, 72, 164)}
 SHELF_TIP = {1: 0x3E, 2: 0x116, 3: 0x112}                         # + shelf index
-T_KEEPER, T_STOCK, T_UP, T_DOWN, T_TABLE, T_PACK, T_LEFT, T_RIGHT, T_PREV, T_NEXT, T_MONEY = 0x3D, 0x3C, 0x38, 0x39, 0x3B, 0x3A, 0x36, 0x37, 0x34, 0x35, 0x4A
+T_KEEPER, T_STOCK, T_UP, T_DOWN, T_TABLE, T_PACK, T_LEFT, T_RIGHT, T_PREV, T_NEXT, T_MONEY, T_PICTURE, T_STATS = 0x3D, 0x3C, 0x38, 0x39, 0x3B, 0x3A, 0x36, 0x37, 0x34, 0x35, 0x4A, 0xC, 0xD
 PICTURE_AT = (5, 8)                                             # the shopkeeper picture inside the panel (`+0x49`), CONFIRMED in all three classes
 BAR_AT = (20, 0)                                                # the price bar inside a cell, from the item sprite origin (cell left, top + 1): `(right - 60, top + 1)` (`FUN_004b18e2`)
 PRICE_RIGHT = 6                                                 # the price number's right edge is `right - 6`

@@ -639,24 +639,15 @@ def person_rows(p, main, unit_names, items=None, spells=None):
     if p.kind == "merc" and not any(r[2] == 0x12 and r[1] == 0x48 for r in out):       # a monster-class mercenary too (`0x46ab2c`: `+0x1b8 & 0x11`)
         out.insert(0, (merc_line, 0x48, 0x12, info.CENTRE, info.GOLD))
     return out
-    if unit_names.line(t.unit_type):
-        rows.append((unit_names.line(t.unit_type), 0x48, 0x1C, CENTRE, GOLD))
-    if p.kind == "merc":
-        rows.append((main.line(0x54), 0x48, 0x12, CENTRE, GOLD))
-    f = t.fields
-    for k, key in enumerate(("body", "reaction", "mind", "spirit")):
-        y = 0x2C + 10 * k
-        rows.append((main.line(0x0F + k), 6, y, LEFT, GOLD))
-        rows.append(("%d" % max(0, f.get(key, 0)), 0x50, y, RIGHT, SAGE))
-    hp = f.get("hp_max", -1)
-    if hp > 0:
-        rows += [(main.line(0x13), 0x73, 0x2C, CENTRE, GOLD), ("%d/%d" % (hp, hp), 0x73, 0x36, CENTRE, SAGE)]
-    mana = f.get("mana_max", -1)
-    if mana > 0:
-        rows += [(main.line(0x14), 0x73, 0x40, CENTRE, GOLD), ("%d/%d" % (mana, mana), 0x73, 0x4A, CENTRE, SAGE)]
-    if f.get("defence", -1) >= 0:
-        rows += [(main.line(0x1A), 0x4A, 0x62, LEFT, GOLD), ("%d" % f["defence"], 0x8C, 0x62, RIGHT, SAGE)]
-    return rows
+
+
+def person_tip(p, x, y, main, spell_names):
+    """The tooltip of the left sheet's statistics row at the row point (x, y) (`FUN_0046b9f0`; owner 0 = every row at detail 7, but the Weight / XP texts are the viewer's own heroes')."""
+    from types import SimpleNamespace
+    from engine.ui import info
+    if p.template is None:
+        return ""
+    return info.unit_tip(SimpleNamespace(players={}, units={}), 1, person_unit(p), x, y, main, spell_names, know_all=True)
 
 
 def hero_unit(assets, entry, owner=1):
@@ -693,3 +684,11 @@ def hero_rows(assets, entry, main, unit_names, hero_name="Hero"):
         return []
     world = SimpleNamespace(item_table=assets.items(), spell_table=assets.spells(), players={}, units={}, tick=0)
     return [(r.text, r.x, r.y, r.flags, r.table) for r in info.text_rows(world, u, main, unit_names.lines, 1, hero_name, know_all=True)]
+
+
+def hero_tip(assets, entry, x, y, main, spell_names):
+    """The tooltip of the row at (x, y) of `hero_rows`."""
+    from types import SimpleNamespace
+    from engine.ui import info
+    u = hero_unit(assets, entry)
+    return info.unit_tip(SimpleNamespace(players={}, units={}), 1, u, x, y, main, spell_names, know_all=True) if u is not None else ""
