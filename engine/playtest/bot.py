@@ -84,7 +84,7 @@ class Bot:
         self.last_use = -999
         self.commit = {}                # (unit id, unit id) of a bring-two-others goal -> the id of the unit the party walks to now
         self.fighting = False           # a fight is on this decision: the units that are not in it wait for it (go together)
-        self.autos = set()              # units whose attack spell the bot selected (Ctrl+A): done once, the command toggles
+        self.autos = {}                 # unit id -> the foe id its attack spell was chosen for (Ctrl+A sets it; None = no target yet)
         self.reserved = {}              # cell -> tick: a sack the party dropped to hand it to another hero; the loot rule leaves it
         self.engaged = {}               # foe id -> (tick, hit points) when the party began on it: a foe that loses nothing in FUTILE ticks cannot be reached
         self.lows = {}                  # foe id -> the lowest hit points it was seen with
@@ -245,13 +245,14 @@ class Bot:
             if not near:
                 continue
             self.fighting = True
-            if u.hp_max < WEAK and u.auto_spell == 0:                               # a frail unit without a ranged attack stays out of the melee
+            if u.hp_max < WEAK and u.auto_spell == 0 and combat.combat_stats(world, u).range < 2:       # a frail unit with neither a spell nor a bow (range 2 and more) stays out of the melee
                 free.pop(u.id)
                 continue
             free.pop(u.id)
             if any(f.id == u.target and u.mode_attack or self.recent(world, u, ("attack", f.id)) for f in near):
                 continue                                   # already on a foe in sight
             f = min(near, key=lambda f: (cheb(f.x, f.y, u.x, u.y) - 3 * (targeted.get(f.id, 0) > 0), cheb(f.x, f.y, *centre), f.id))
+            out += self.select_spell(world, u, f)
             mine.setdefault(f.id, []).append(u.id)
             targeted[f.id] = targeted.get(f.id, 0) + 1
         for tid, ids in sorted(mine.items()):
@@ -260,18 +261,21 @@ class Bot:
             self.say(world, "fight", "units %s attack %#x" % (",".join("%#x" % i for i in ids), tid))
         return out
 
-    def select_spell(self, world, u):
-        """Ctrl+A for a mage once: its attacks then are casts of the best damage spell it knows (`SetAutoSpell`; the attack range becomes the spell's while it has the mana)."""
-        if u.id in self.autos or not u.human or u.mana_max <= 0 or world.spell_table is None:
+    def select_spell(self, world, u, foe=None):
+        """Ctrl+A for a mage: its attacks then are casts of the best damage spell it knows (`SetAutoSpell`; the attack range becomes the spell's while it has the mana).  Best = the
+        most damage per mana point after the foe's protection of the spell's element (a Necro_Fire takes nothing from Fire Arrow: prot 100, map 81); chosen again when the target
+        changes."""
+        if self.autos.get(u.id, 0) == (foe.id if foe is not None else None) or not u.human or u.mana_max <= 0 or world.spell_table is None:
             return []
         known, best = spells.known_mask(u), None
+        prot = combat.combat_stats(world, foe).block.prot if foe is not None else (0,) * 6
         for n in range(1, 30):
             sp = world.spell_table.get(n) if known >> n & 1 else None
             if sp is not None and sp.targets_unit and sp.defensive != 1 and sp.damage_max > 0 and sp.mana_cost * 6 <= u.mana_max:      # Heal "damages" too, it is a defensive spell
-                score = (sp.damage_min + sp.damage_max) / max(sp.mana_cost, 1)            # the most damage per mana point
-                if best is None or score > best[0]:
+                score = (sp.damage_min + sp.damage_max) / max(sp.mana_cost, 1) * max(0, 100 - prot[sp.sphere] if 0 < sp.sphere < 6 else 100)
+                if score > 0 and (best is None or score > best[0]):
                     best = (score, n)
-        self.autos.add(u.id)
+        self.autos[u.id] = foe.id if foe is not None else None
         if best is None or u.auto_spell == best[1]:
             return []
         self.say(world, "fight", "unit %#x selects spell %d for its attacks" % (u.id, best[1]))
@@ -466,7 +470,7 @@ class Bot:
             if seen:
                 m = seen[0]
                 for u in units:
-                    out += self.select_spell(world, u)
+                    out += self.select_spell(world, u, m)
                 idle = [u for u in units if combat.can_order_attack(world, u, m) and not (u.mode_attack and u.target == m.id or self.recent(world, u, ("attack", m.id)))]
                 if idle:
                     out.append(C.AttackUnit(self.pid, tuple(u.id for u in idle), m.id))

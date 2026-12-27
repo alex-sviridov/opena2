@@ -169,3 +169,12 @@ def test_a_fitted_run_keeps_a_session_that_replays_without_the_party_code(tmp_pa
     assert r.party == "fit" and runner.mode_of(r) == "fit-immortal" and r.session and not r.findings
     assert (tmp_path / "30-1" / "start.sav").exists() and r.replay == "ok"
     assert runner.mode_of(runner.Result("30", 1, immortal=True)) == "immortal" and runner.mode_of(runner.Result("30", 1)) == "normal"
+
+
+@needs_data
+def test_the_bot_picks_its_attack_spell_by_the_foes_protection_map_81():
+    """The necromancers of map 81 take nothing from their own element (protection 100) and 50 absorption stops the fighters' blows: only the mage's spells hurt them, and the right
+    ones (the fixed best spell by damage per mana left the party standing at them for 40,000 ticks)."""
+    from engine.playtest import runner
+    r = runner.run_one("81", 1, ticks=30000, player="bot", immortal=True, party="fit")
+    assert r.outcome == "won" and r.party == "fit"

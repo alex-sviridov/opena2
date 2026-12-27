@@ -40,6 +40,8 @@ Controls and what is built: [docs/prototype.md](docs/prototype.md).
 .venv/bin/python -m engine playtest --maps 32 --seeds 6                               # the bot on map 32, as a player (it can lose)
 .venv/bin/python -m engine playtest --monkey --immortal --seeds 4 --ticks 30000     # the monkey, all campaign maps
 .venv/bin/python -m engine playtest --immortal --seeds 2 --ticks 30000 --compare      # ... and what the baseline has won must be won now
+.venv/bin/python -m engine playtest --party fit --immortal --seeds 2 --ticks 40000   # every map starts with the party a player would bring
+.venv/bin/python -m engine.playtest.party                                            # what that party is, per mission (skills, HP, damage, defence, gold, spells, the foes' numbers)
 ```
 
 Plays the maps by commands alone (fog, AI and script on, as `play`). Without `--monkey` the **bot** plays: it reads the goal from the script (the backward search the
@@ -53,6 +55,10 @@ Unattended: no prompt, no window; a hung or dead run is one failed row. Exit cod
 2 = the runner could not run. A `lost` or `stuck` run of the bot is a measurement; only crash / broken / hang, and `stuck` under `--immortal`, are failures.
 `results.json` (per run: result, signature, session, the one-line `replay ... --until TICK`; failures grouped by signature) is written after every run.
 `playtest --rerun DIR` plays DIR's failures again with the same player and says per signature fixed / still / new.
+`--party fit` starts map N with the party of a player who came through the maps before it (a fresh party loses a late map in a minute and tells nothing about the map): the campaign chained in unlock
+order, the joined heroes and hired mercenaries, XP and gold as an **upper bound** (every hostile unit of the finished maps pays its experience and its expected loot gold; the oracle fights nothing),
+gear and spells bought in the open towns from the stock their shops generate by one price rule through the shop window's own model ([design 9](docs/superpowers/specs/2026-12-27-playtest-automation-design.md));
+the baseline's modes are `normal`, `immortal`, `fit`, `fit-immortal`; a session keeps the world as `start.sav` and replays without the party code.
 [docs/playtest-baseline.csv](docs/playtest-baseline.csv) (map, seed, mode, result, tick, hero deaths: numbers only) is what the bot reached; `--compare [FILE]` prints
 every run that was won before and is not now (`won-before / not-now`) and exits 1 for it, `--write-baseline [FILE]` updates the rows of the batch.
 [Design](docs/superpowers/specs/2026-12-27-playtest-automation-design.md); the loop of a fixer: design 6.
