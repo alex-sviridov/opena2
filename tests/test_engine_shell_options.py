@@ -420,6 +420,7 @@ def test_tooltip_timing_and_what_hides_it():
         assert tip_op(pg) is None
         pg.update(5000)
         assert tip_op(pg) is None
+        pg.event(Release(x, y))                                   # a held left button would keep the next box away
     pg.event(Move(x + 1, y))
     pg.update(500)
     pg.update(0x639C)

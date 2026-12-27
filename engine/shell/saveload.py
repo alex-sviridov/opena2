@@ -135,7 +135,7 @@ class SlotDialog(Tips, Focus):
         self.list = SlotList(self.list_rect())
         self.refresh()
         self.focus = self.focus_children()[0][0]
-        self.tips_open(shell.size, self.texts.tip_measure, getattr(shell, "mouse", None))
+        self.tips_open(shell.size, self.texts.tip_measure, getattr(shell, "mouse", None), getattr(shell, "held", ()))
 
     # -- geometry (relative to the dialog) ------------------------------------------------------------------------------------------------
     list_y, list_h, button_y = 0, 0, 0

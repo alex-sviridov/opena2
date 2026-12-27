@@ -11,6 +11,8 @@ from allods2.common import as_fs
 
 from engine.ui import story
 
+from .events import Press, Release
+
 GRAPH = {
     "startup": {"menu"},
     "menu": {"newgame", "load", "cutlist", "credits", "hall", "quit"},
@@ -80,6 +82,7 @@ class Shell:
         self.rng = random.Random()              # the town scenes' dice (tests assign a seeded one)
         self._scene_globals = None              # `engine.townscene.Globals`: the exe's process-global scene counters (`scene_globals`)
         self.mouse = None                       # the last pointer position the shell saw (the map starts its hover from it)
+        self.held = set()                       # the mouse buttons down now (a window opened by a press starts with them: `tips.Tips`)
         self.mission_session = None             # the running mission's session (set by the game screen: the mission menu's Save writes its world)
         from engine.ui.info import PanelMode
         self.panel = PanelMode()                # the info panel's picture / text flag, shared by the missions and the inn
@@ -159,6 +162,10 @@ class Shell:
         """Feed one input event to the current screen and follow the move it asks for."""
         if hasattr(ev, "x") and hasattr(ev, "y"):
             self.mouse = (ev.x, ev.y)
+        if isinstance(ev, Press):
+            self.held.add(ev.button)
+        elif isinstance(ev, Release):
+            self.held.discard(ev.button)
         if self.current is not None and not self.done:
             self.apply(self.current.event(ev))
 

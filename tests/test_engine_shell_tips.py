@@ -13,7 +13,7 @@ import numpy as np  # noqa: E402
 from engine import inn as I  # noqa: E402
 from engine import saveslots as SS  # noqa: E402
 from engine import townscene as TS  # noqa: E402
-from engine.shell import Key, Move, Release, Shell, Tooltip  # noqa: E402
+from engine.shell import Key, Move, Press, Release, Shell, Tooltip  # noqa: E402
 from engine.shell import chargen as cg, newgame as NG, saveload as SL  # noqa: E402
 from allods2.common import as_fs  # noqa: E402
 from helpers import GFS, needs_graphics  # noqa: E402
@@ -231,6 +231,59 @@ def test_the_dolls_of_the_inn_name_the_items_worn():
     assert box(cur.scene().ops) is not None
     sh.handle(Release(*local(cur, px, py)))
     assert box(cur.scene().ops) is None
+
+
+# -- a held button -------------------------------------------------------------------------------------------------------------------------------
+
+def test_no_box_comes_while_the_left_button_rests_held(tmp_path):
+    d = dialog(SL.LoadDialog, tmp_path)
+    pos = mid(d.abs(d.button_rects()[1]))
+    d.event(Move(*pos))
+    d.update(200)
+    d.event(Press(*pos))
+    d.update(400)                                       # the crossing under the held button
+    assert box(d.scene_ops()) is None
+    d.tips_event(Release(*pos))
+    d.update(1000)
+    assert box(d.scene_ops()) is None                   # the crossing is over: a new box needs a move
+    d.event(Move(pos[0] + 1, pos[1]))
+    d.update(500)
+    assert box(d.scene_ops()) is not None
+
+
+def test_moves_with_the_right_button_held_are_seen_at_its_release(tmp_path):
+    d = dialog(SL.LoadDialog, tmp_path)
+    a, b = (mid(d.abs(d.button_rects()[i])) for i in (0, 1))
+    d.event(Move(*a))
+    d.event(Press(*a, 3))
+    d.event(Move(*b))
+    d.update(500)
+    old = box(d.scene_ops())
+    assert old is not None and list(old.lines) == [d.tooltip_text(a)]          # the clock ran on at the old place
+    d.event(Release(*b, 3))
+    assert box(d.scene_ops()) is None
+    d.update(499)
+    assert box(d.scene_ops()) is None
+    d.update(1)
+    assert list(box(d.scene_ops()).lines) == [d.tooltip_text(b)]
+
+
+def test_a_window_opened_by_a_press_knows_the_held_button(tmp_path):
+    sh = Shell(None, (800, 600))
+    sh.handle(Press(5, 5))
+    assert sh.held == {1}
+    d = SL.LoadDialog(sh, SS.SaveSlots(tmp_path))
+    d.texts.t["d"] = Numbers("d")
+    pos = mid(d.abs(d.button_rects()[1]))
+    d.event(Move(*pos))
+    d.update(500)
+    assert box(d.scene_ops()) is None
+    sh.handle(Release(5, 5))
+    assert sh.held == set() and d.tip_held == {1}       # the dialog's copy ends with its own release
+    d.tips_event(Release(*pos))
+    d.event(Move(pos[0] + 1, pos[1]))
+    d.update(500)
+    assert box(d.scene_ops()) is not None
 
 
 # -- against the install --------------------------------------------------------------------------------------------------------------------------

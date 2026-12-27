@@ -42,16 +42,17 @@ def shell_measure(shell):
 class Tips:
     """The hover clock and the box; positions are screen pixels throughout, as the exe's."""
 
-    def tips_open(self, size, measure, pointer=None):
-        """`size` = the screen, `pointer` = where the mouse already is when the window opens (the hover clock starts at the opening, DECISION)."""
+    def tips_open(self, size, measure, pointer=None, held=()):
+        """`size` = the screen, `pointer` = where the mouse already is when the window opens (the hover clock starts at the opening, DECISION), `held` = the buttons down at that moment
+        (`Shell.held`: a window opened by a press gets only the release)."""
         self.tip_size, self.tip_measure = size, measure
         self.tip_timer = TooltipTimer()
-        self.pointer = pointer
+        self.pointer, self.tip_held = pointer, set(held)
         self.tip_timer.moved(pointer)
 
     def tips_open_screen(self):
-        """`tips_open` of a `Screen`: the shell's size, font and last pointer position."""
-        self.tips_open(self.shell.size, shell_measure(self.shell), self.shell.mouse)
+        """`tips_open` of a `Screen`: the shell's size, font, last pointer position and held buttons."""
+        self.tips_open(self.shell.size, shell_measure(self.shell), self.shell.mouse, self.shell.held)
 
     def tooltip_text(self, pos):
         raise NotImplementedError
@@ -59,13 +60,18 @@ class Tips:
     def tips_event(self, ev):
         if isinstance(ev, (Move, Press, Release)):
             self.pointer = (ev.x, ev.y)
-            self.tip_timer.moved(self.pointer)
+            if isinstance(ev, Release):
+                self.tip_held.discard(ev.button)
+            if 3 not in self.tip_held:                    # the right button held: moves are not looked at until its release (`0x4268fa`)
+                self.tip_timer.moved(self.pointer)
+            if isinstance(ev, Press):
+                self.tip_held.add(ev.button)
         if hides("key") if isinstance(ev, Key) else isinstance(ev, (Press, Release)) and hides("button", ev.button):
             self.tip_timer.hide()                         # every button / key message ends in `FUN_00427ea5`; the clock runs on, so the box returns only after a move
 
     def tips_update(self, dt_ms):
-        """The mouse manager's frame."""
-        self.tip_timer.update(dt_ms, self.pointer, self.tooltip_text, self.tip_measure, self.tip_size)
+        """The mouse manager's frame, with the held-button rule of `TooltipTimer.update` (the mission's)."""
+        self.tip_timer.update(dt_ms, self.pointer, self.tooltip_text, self.tip_measure, self.tip_size, left=1 in self.tip_held, right=3 in self.tip_held)
 
     def tooltip_op(self):
         tip = self.tip_timer.tip

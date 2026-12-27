@@ -185,7 +185,9 @@ def run(a, parser, PlaySession, make_audio, audio_settings):
         shell.update(dt)
         cur = shell.current
         if cur.driven:
-            shell.apply(cur.run())
+            result = cur.run()
+            shell.held.clear()                          # the clicks inside went to its own loop, the shell saw no release
+            shell.apply(result)
             continue
         mouse = pygame.mouse.get_pos() if pygame.mouse.get_focused() else None
         render_scene(screen, shell.scene(), painter)

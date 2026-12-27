@@ -90,12 +90,12 @@ def load_tunes(fs):
 class OptionsPages(Tips, Focus):
     """One options window at a time over a screen of `size`; `done` is set when it closes (`result`: ok / cancel / return).  `settings` is edited in place
     (the game page through a draft); `services` supplies `sound`, `apply_settings` (live values), `save_settings`, `tracks` (the current playlist) and `music_track`.
-    `pointer` = where the mouse already is when the window opens (the hover clock starts at the opening, DECISION)."""
+    `pointer` = where the mouse already is when the window opens (the hover clock starts at the opening, DECISION), `held` = the mouse buttons down then."""
     links = {("play", "up"): "acknowledgement", ("stop", "up"): "acknowledgement", ("acknowledgement", "down"): "play",       # `0x43d25d`-`0x43d302`, `0x43d82c`-`0x43d881`
              ("play", "down"): "return", ("stop", "down"): "return", ("return", "up"): "play", ("play", "right"): "stop", ("stop", "left"): "play",
              ("return", "right"): "speech", ("music", "down"): "sfx", ("sfx", "down"): "speech", ("sfx", "up"): "music", ("speech", "up"): "sfx"}
 
-    def __init__(self, texts, size, settings, services, page=GAME, pointer=None):
+    def __init__(self, texts, size, settings, services, page=GAME, pointer=None, held=()):
         self.texts, self.size, self.settings, self.services = texts, size, settings, services
         self.page = page
         self.draft = copy.copy(settings) if page == GAME else None
@@ -109,7 +109,7 @@ class OptionsPages(Tips, Focus):
         paths = (services.tracks() or ()) if page == SOUND else ()
         self.tracks = SlotList(TRACKS, [tunes.get(p.rsplit("/", 1)[-1].lower(), "") for p in paths])      # row 0 is selected, not the playing track (`+0x6c` = 0)
         self.focus = "return" if page == SOUND else None        # the first child the builder adds
-        self.tips_open(size, texts.get("tip_measure") or Font2(None), pointer)
+        self.tips_open(size, texts.get("tip_measure") or Font2(None), pointer, held)
 
     def d(self, i):
         return self.texts["dialogs"].line(i)
