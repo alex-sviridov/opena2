@@ -645,7 +645,7 @@ def set_move(world, u, x, y):
     u.order = MOVE_ORDER
     u.mode_go = True
     u.mode_attack = u.mode_cast = u.mode_cell = False
-    u.mode_follow = False
+    u.mode_follow = u.mode_look = False                 # the mode is one byte (`brain+8 := 1`, CONFIRMED asm 0x56d14e): it replaces the idle look-around 0xb
     u.anchor = None
     m.goal = (x, y)
     m.arrived = m.failed = False

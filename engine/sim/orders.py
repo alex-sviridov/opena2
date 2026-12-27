@@ -250,7 +250,7 @@ def _pass_move(world, g):
         # parked unit (order 1) and a unit whose order the failure turned into 0xc (`stopped` still 0)
         u.mode_go = True
         u.mode_attack = u.mode_cast = False
-        u.mode_follow = False
+        u.mode_follow = u.mode_look = False             # `brain+8 := 1` (CONFIRMED asm 0x56c8bf) replaces the look-around mode 0xb as well
         m.waiting = m.parked = False
         if (not _target_free(world, u, g.target) and m.goal == g.target
                 and chebyshev(cell, g.target) < 2):
