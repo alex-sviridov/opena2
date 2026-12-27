@@ -107,6 +107,7 @@ def test_the_monkey_is_deterministic_valid_and_never_cheats():
             unit(w, i + 1, 10 + 2 * i, 10, human=i < 2, mana=5, mana_max=5)
         unit(w, 9, 30, 30, owner=2)
         w.players[1].gold = 100
+        w.players[1].relations = (0, 1)                     # at war with player 2: the monkey attacks only those
         m, out = Monkey(seed), []
         for w.tick in range(0, 4000):
             out += m.commands(w)

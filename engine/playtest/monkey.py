@@ -58,7 +58,8 @@ class Monkey:
         return C.SelectUnits(self.pid, self.group(own), toggle=self.rng.random() < 0.3)
 
     def do_attack(self, world, own):
-        foes = [u for u in world.units.values() if u.owner != self.pid and u.hp > 0 and u.state != DEAD]
+        rel = world.players[self.pid].relations                # the attack cursor shows over units at war with the player (relation bit 1) only
+        foes = [u for u in world.units.values() if u.owner != self.pid and u.hp > 0 and u.state != DEAD and u.owner <= len(rel) and rel[u.owner - 1] & 1]
         return C.AttackUnit(self.pid, self.group(own), self.rng.choice(foes).id) if foes else None
 
     def do_stop(self, world, own):
