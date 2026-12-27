@@ -87,6 +87,7 @@ class Bot:
         self.autos = set()              # units whose attack spell the bot selected (Ctrl+A): done once, the command toggles
         self.reserved = {}              # cell -> tick: a sack the party dropped to hand it to another hero; the loot rule leaves it
         self.engaged = {}               # foe id -> (tick, hit points) when the party began on it: a foe that loses nothing in FUTILE ticks cannot be reached
+        self.lows = {}                  # foe id -> the lowest hit points it was seen with
         self.ignore = {}                # foe id -> tick until which it is left alone
         self._route = None              # (goal cell, tick, route length) of the last `remaining`
         self._chain, self._chain_said = [], ()       # the `via` steps of this decision, and of the last one the log named
@@ -220,6 +221,11 @@ class Bot:
         for u in party:
             if u.mode_attack and u.target is not None:
                 targeted[u.target] = targeted.get(u.target, 0) + 1
+        for f in foes:                                      # a foe that is hurt deeper than ever before is progress for the stuck detector (a slow fight is not a stall)
+            low = self.lows.get(f.id)
+            if low is not None and f.hp < low:
+                self.goal_events += 1
+            self.lows[f.id] = f.hp if low is None else min(low, f.hp)
         for f in foes:                                      # a foe the party fought for a long time without hurting it is out of reach (a wall, water): leave it
             t0, hp0 = self.engaged.get(f.id, (None, 0))
             if f.hp < hp0 or t0 is None:
