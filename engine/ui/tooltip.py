@@ -56,6 +56,12 @@ def bar_text(layout, pos, state, cast_enabled, main, frozen=False, carried=False
     return main.line(bar.CELL_TEXT[i])
 
 
+def hides(kind, button=0):
+    """Whether an input message hides a shown tooltip (`FUN_00427ea5` at the end of the main window's handlers: the four key messages, and 0x201-0x206, the press, release and double click
+    of the left and the right button); not the middle button and the wheel, which have no case there.  `kind` = 'key' or 'button', `button` = 1 left, 2 middle, 3 right, 4.. wheel."""
+    return kind == "key" or kind == "button" and button in (1, 3)
+
+
 class TooltipTimer:
     """`FUN_004268c4` (per frame) + `FUN_00426594` (pointer moved).  `update(dt, pos, text_fn, measure, screen)` -> the shown `Tip` or None."""
 
@@ -65,7 +71,8 @@ class TooltipTimer:
         self.tip = None
 
     def hide(self):
-        """`FUN_00427e45`: also run by the left press in the world (`FUN_0042748f`, begin of a selection / order capture)."""
+        """`FUN_00427ea5`: every left / right button message and every key press or release, wherever the pointer is.  The clock is not touched: a shown box returns
+        only after a pointer move and 500 ms, one not shown yet still comes at its crossing."""
         self.tip = None
 
     def moved(self, pos):
@@ -73,16 +80,20 @@ class TooltipTimer:
         if pos != self.pos:
             self.pos, self.acc, self.tip = pos, 0, None
 
-    def update(self, dt, pos, text_fn, measure, screen, frozen=False):
+    def update(self, dt, pos, text_fn, measure, screen, frozen=False, left=False, right=False):
+        """`left` / `right` = the button is held.  Right: pointer moves are not looked at (`GetAsyncKeyState(2)`, `0x4268fa`), the clock runs on at the old place; the first frame after the
+        release sees the move.  Left: nothing stays shown (the repeated press message 0x400, every 66 ms, ends in `FUN_00427ea5` too; DECISION: its flash of at most 66 ms is dropped)."""
         if pos is None or frozen:
             self.pos, self.acc, self.tip = None, 0, None
             return None
+        if right and self.pos is not None:
+            pos = self.pos
         if pos != self.pos:                                   # the pointer moved: timer 0, hide; this frame's dt is dropped (last := now)
             self.pos, self.acc, self.tip = pos, 0, None
             return None
         prev = self.acc
         self.acc += dt
-        if SHOW_MS <= self.acc < HIDE_MS and prev < SHOW_MS and self.tip is None:
+        if SHOW_MS <= self.acc < HIDE_MS and prev < SHOW_MS and self.tip is None and not left:
             text = text_fn(pos)                               # asked once, at the crossing: no text then = no tooltip until the pointer moves again
             if text:
                 self.tip = place(text, pos, measure, screen)

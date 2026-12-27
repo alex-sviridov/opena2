@@ -17,7 +17,7 @@ from engine.ui.info import is_hero, is_hostile
 from engine.ui.selection import band_lines, drag_nonempty
 from engine.ui.widgets import info_button_rect
 from engine.ui.spellbook import auto_slot_mask, scroll_index, selection_item_mask, selection_slot_mask
-from engine.ui.tooltip import TooltipTimer, bar_text
+from engine.ui.tooltip import TooltipTimer, bar_text, hides as tooltip_hides
 from engine.ui.orders import FORMATION_MS, FORMATION_TEXT, HEALTH_TEXT, castable_spell, minimap_move_cell
 from engine.view import DrawOptions, Projection, build_draw_list, build_terrain_items
 from engine.view.damage import FloatingDamage, unit_anchor
@@ -412,6 +412,9 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                         selecting.corner = None                 # over the book that `C` opened during the drag: its move ends the capture, nothing is selected (`0x4c77a9`)
                         ui.book.left_held = ev.type == pygame.MOUSEMOTION and bool(ev.buttons[0])       # and is a press on the slot under it (`0x4c77df`)
                 pointer = ev.pos
+            if (ev.type in (pygame.KEYDOWN, pygame.KEYUP) and tooltip_hides("key")
+                    or ev.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and tooltip_hides("button", ev.button)):
+                tips.hide()                                     # `FUN_00427ea5`: anywhere (world, bar, panels, book, pack, dialogs), ui-layout 11.6b
             if ev.type == pygame.QUIT:
                 running = False
             elif ev.type == pygame.KEYUP and ev.key in KEYS:
@@ -493,7 +496,6 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
                         if c is not None:
                             queue.put(c)
                     if not taken and layout.viewport.contains(*ev.pos):
-                        tips.hide()                             # `FUN_0042748f`: a left press in the world hides the tooltip
                         selecting.press(*ev.pos, layout.capture_clip(ui.pack.open, ui.book.open))
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 3:
                 if panel and panel.contains(*ev.pos):
@@ -595,7 +597,9 @@ def run(world, terrain_view, camera, layout=None, speed=DEFAULT_SPEED, title="Al
         cast_enabled = bool(ordering.slot_mask()) if sel_state == "own" else False
         book_views = draw_views(ui.book, ordering, world, player.selection, sel_state == "own") if ui.book.open else None
         pack_view = ui.pack.views(world, mouse) if ui.pack.open else None
-        tip = tips.update(dt, mouse, lambda p: hover_text(ui, ordering, world, player.selection, sel_state, cast_enabled, p, spell_lines), text_measure_font2, layout.size, ui.frozen and ui.modals.top.kind != "gold")
+        buttons = pygame.mouse.get_pressed()
+        tip = tips.update(dt, mouse, lambda p: hover_text(ui, ordering, world, player.selection, sel_state, cast_enabled, p, spell_lines), text_measure_font2, layout.size, ui.frozen and ui.modals.top.kind != "gold",
+                          left=bool(buttons[0]), right=bool(buttons[2]))
         iface.draw(screen, caches, build_terrain_items(terrain_view, camera, world.tick, items.lights), items, camera,
                    world, player_id, minimap, panel, None, lines or None, numbers, hover, ui,
                    bar.cells(sel_state, cast_enabled, ordering.pending, ui.bar.highlight(ordering.pending)), mouse, info_picture, tip, book_views, pack_view)

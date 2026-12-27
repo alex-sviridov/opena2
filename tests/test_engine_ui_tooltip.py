@@ -3,7 +3,7 @@
 import pytest
 
 from engine.ui import Layout, MainText, bar
-from engine.ui.tooltip import HIDE_MS, SHOW_MS, TooltipTimer, bar_text, place, split_lines
+from engine.ui.tooltip import HIDE_MS, SHOW_MS, TooltipTimer, bar_text, hides, place, split_lines
 
 LAY = Layout.for_size(640, 480)
 MAIN = MainText(["Attack <A>", "Move <M>", "Guard <G>", "Defend <D>", "Cast <C>", "Swarm <S>", "Stand Ground <T>", "Retreat <R>"])
@@ -164,3 +164,85 @@ def test_story_picture_has_the_t_back_background_and_the_mirrored_border_only_wi
     border = panels.story_border()
     assert border is not None and border.get_size() == (88, 108)
     assert panels.opaque("t_back").get_size() == (160, 240)
+
+
+# -- presses and keys (`FUN_00427ea5`, ui-layout 11.6b) -------------------------------------------------------------------------------
+def test_the_messages_that_hide():
+    assert hides("key") and hides("button", 1) and hides("button", 3)
+    assert not hides("button", 2) and not hides("button", 4) and not hides("button", 5) and not hides("move")
+
+
+def test_a_hidden_box_returns_only_after_a_move():
+    t = TooltipTimer()
+    run(t, (10, 10), 6)
+    assert t.tip is not None
+    t.hide()
+    assert run(t, (10, 10), 50) is None                         # the clock is past the crossing
+    assert run(t, (11, 10), 5) is None and run(t, (11, 10), 1) is not None
+
+
+def test_a_press_before_the_crossing_does_not_prevent_the_box():
+    t = TooltipTimer()
+    run(t, (10, 10), 4)
+    t.hide()
+    assert run(t, (10, 10), 2) is not None
+
+
+def test_nothing_shows_under_a_held_left_button_until_the_next_move():
+    t = TooltipTimer()
+    for _ in range(8):
+        assert t.update(100, (10, 10), lambda p: "x", measure, SCREEN, left=True) is None
+    assert run(t, (10, 10), 10) is None
+    assert run(t, (12, 10), 6) is not None
+
+
+def test_moves_with_the_right_button_held_are_not_looked_at():
+    t = TooltipTimer()
+    run(t, (10, 10), 6)
+    t.hide()
+    for x in range(20, 40):
+        assert t.update(100, (x, 10), lambda p: "x", measure, SCREEN, right=True) is None
+    assert t.pos == (10, 10)
+    assert run(t, (39, 10), 5) is None and run(t, (39, 10), 1) is not None      # the first frame after the release sees the move
+
+
+BAR, INFO, MAP, WORLD = CELL0, (LAY.info_panel.rect.x + 80, LAY.info_panel.rect.y + 100), (LAY.minimap.x + 20, LAY.minimap.y + 20), (200, 100)
+
+
+@pytest.mark.parametrize("kind,extra,hidden", [("MOUSEBUTTONDOWN", dict(pos=p, button=b), True) for p in (BAR, INFO, MAP, WORLD) for b in (1, 3)]
+                         + [("MOUSEBUTTONUP", dict(pos=BAR, button=1), True), ("MOUSEBUTTONUP", dict(pos=BAR, button=3), True), ("MOUSEBUTTONDOWN", dict(pos=BAR, button=2), False),
+                            ("KEYDOWN", dict(key=ord("q"), mod=0, unicode="q"), True), ("KEYUP", dict(key=ord("q"), mod=0), True), (None, {}, False)])
+def test_the_mission_loop_hides_the_box(monkeypatch, kind, extra, hidden):
+    """The real loop with a scripted pointer resting on the bar: the box of frame 6 is gone after the message and stays gone, wherever the message points."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    from helpers import GFS
+    if GFS is None:
+        pytest.skip("no install")
+    import pygame
+    from allods2.assets import AssetCache
+    from allods2.cli import open_map
+    from engine.backend_pygame import window
+    from engine.view import Camera, TerrainView
+    from engine.world import World
+    shown, held = [], []
+
+    class Timer(TooltipTimer):
+        def update(self, dt, pos, text_fn, *a, **kw):
+            shown.append(super().update(100, pos, lambda p: "x", *a, **kw) is not None)
+            return self.tip
+    monkeypatch.setattr(window, "TooltipTimer", Timer)
+    monkeypatch.setattr(pygame.mouse, "get_focused", lambda: True)
+    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: BAR)
+    monkeypatch.setattr(pygame.mouse, "get_pressed", lambda *a: (bool(held), False, False))
+    assets = AssetCache(GFS)
+    w = World.from_map(open_map("53", GFS), assets)
+    window.ensure_display(640, 480)
+    pygame.event.clear()
+
+    def script(f, ui, world):
+        if f == 8 and kind is not None:
+            pygame.event.post(pygame.event.Event(getattr(pygame, kind), **extra))
+            held.extend([1] if kind == "MOUSEBUTTONDOWN" and extra["button"] == 1 else [])      # a press in the world confines the pointer: that is a move
+    window.run(w, TerrainView(w, assets.tileset()), Camera(LAY.viewport.w, LAY.viewport.h, w.width, w.height, 0, 0), LAY, assets=assets, max_frames=16, frame_hook=script)
+    assert shown[7] and not shown[4]
+    assert set(shown[8:]) == {not hidden}

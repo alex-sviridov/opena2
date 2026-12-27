@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from allods2.formats import saves
 
-from engine.ui.tooltip import TooltipTimer
+from engine.ui.tooltip import TooltipTimer, hides
 
 from .events import Key, Move, Press, Release
 from .scene import Tooltip
@@ -60,7 +60,7 @@ class Tips:
         if isinstance(ev, (Move, Press, Release)):
             self.pointer = (ev.x, ev.y)
             self.tip_timer.moved(self.pointer)
-        if isinstance(ev, (Press, Release, Key)):
+        if hides("key") if isinstance(ev, Key) else isinstance(ev, (Press, Release)) and hides("button", ev.button):
             self.tip_timer.hide()                         # every button / key message ends in `FUN_00427ea5`; the clock runs on, so the box returns only after a move
 
     def tips_update(self, dt_ms):
