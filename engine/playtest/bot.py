@@ -24,6 +24,8 @@ from allods2.formats.itemdefs import SPECIAL
 from engine.playtest import goals as G
 from engine.sim import commands as C
 from engine.sim import combat, gear, spells, triggers as T
+from engine.sim.movement import path_grid
+from engine.sim.pathfinding import plan_static, unit_size
 from engine.world import DEAD
 
 PERIOD = 8                      # ticks between two decisions (the monkey acts every 8 ticks too)
@@ -47,6 +49,7 @@ ORDER_AGE = 24                  # ticks an order counts as running although the 
 POSITIONAL = ("reach_point", "reach_point_any", "reach_area", "reach_cell", "bring_unit", "carry_item_to")      # goal kinds that hold only while the party stays
 PATIENCE = 6                    # decisions in a row with the same goals unsupported before the run ends as stuck
 WEAK = 40                       # maximum HP below which a unit without a selected attack spell does not join a melee (the mage of the fresh party has 14)
+ROUTE_EVERY = 64                # ticks between two route plans of the progress measure
 HEAL_SPELL = 24                 # spelldefs.HEAL
 
 
@@ -67,6 +70,7 @@ class Bot:
         self.tries = {}                 # sack id or goal cell -> orders given
         self.resting = None             # tick the rest began
         self.rest_off = 0               # no rest before this tick (the last one ran its time out)
+        self.best_cell = None           # the cell `best` was measured to
         self.best = None                # (distance, tick): the closest approach to the goal cell
         self.explore_to = None          # (cell, tick) of the walk the party was sent on
         self.visited = set()            # explore targets already given
@@ -77,6 +81,7 @@ class Bot:
         self.reserved = {}              # cell -> tick: a sack the party dropped to hand it to another hero; the loot rule leaves it
         self.engaged = {}               # foe id -> (tick, hit points) when the party began on it: a foe that loses nothing in FUTILE ticks cannot be reached
         self.ignore = {}                # foe id -> tick until which it is left alone
+        self._route = None              # (goal cell, tick, route length) of the last `remaining`
         self._chain, self._chain_said = [], ()       # the `via` steps of this decision, and of the last one the log named
         self.unsupported = ("", 0)      # the goals the bot has no orders for, and for how many decisions in a row
         self.keep = set()               # ids of the units the goal's trigger needs alive: not attacked unless they attack
@@ -336,7 +341,10 @@ class Bot:
                 key = (c.unit.id, c.second.id)
                 dist = lambda m: min(cheb(m.x, m.y, u.x, u.y) for u in party)
                 far = next((m for m in (c.unit, c.second) if m.id == self.commit.get(key)), None) or max((c.unit, c.second), key=lambda m: (dist(m), m.id))
-                if dist(far) <= 3:                               # met: now the other one
+                escort = [m for m in (c.unit, c.second) if m.order in (8, 0x11) and getattr(m, "leader", None) in mine]      # defend / follow order on a hero of the party (map 75: "Girl follows knight")
+                if escort:
+                    far = c.second if escort[0] is c.unit else c.unit               # it comes along: walk to the other one and stay there
+                elif dist(far) <= 3:                               # met: now the other one
                     far = c.second if far is c.unit else c.unit
                 self.commit[key] = far.id
             return {"cell": (far.x, far.y), "ok": max(ok, 1)}
@@ -473,7 +481,9 @@ class Bot:
             free.pop(hero.id)
             self.say(world, "goal", "unit %#x uses object %d" % (hero.id, p["use"]))
             return [C.UseStructure(self.pid, (hero.id,), p["use"])]
-        far = min(cheb(u.x, u.y, *cell) for u in party)
+        if self.best_cell != tuple(cell):                        # a new place to go (the other unit of a bring goal): the old closest approach says nothing about it
+            self.best, self.best_cell = None, tuple(cell)
+        far = self.remaining(world, party, cell)
         if self.best is None or far < self.best[0]:
             self.best = (far, world.tick)
         elif world.tick - self.best[1] >= STALL and not foes:
@@ -493,6 +503,24 @@ class Bot:
         for u in go:
             free.pop(u.id)
         return out
+
+    def remaining(self, world, party, cell):
+        """How far the party still has to go to `cell`: the length of the static route of its nearest unit (the planner the move order uses, units ignored), so a way
+        that winds away from the goal first still counts as coming closer (map 90: 196 steps for 70 cells); the straight distance when no route is found.
+        Planned every `ROUTE_EVERY` ticks, in between the last answer holds."""
+        if self._route is not None and self._route[0] == cell and world.tick - self._route[1] < ROUTE_EVERY:
+            return self._route[2]
+        best = None
+        grid = None
+        for u in party:
+            if grid is None:
+                grid = path_grid(world, u.move_type)
+            r = plan_static(grid, (u.x, u.y), tuple(cell), size=unit_size(u), walker=u.move_type == 1, human=True)
+            if r.found and (best is None or len(r.cells) < best):
+                best = len(r.cells)
+        far = best if best is not None else min(cheb(u.x, u.y, *cell) for u in party)
+        self._route = (cell, world.tick, far)
+        return far
 
     def transfer(self, world, free, units, giver, taker, code):
         """An item from the pack of one hero into the pack of another, by the commands a player has: the giver drops it on its cell, the taker walks there and picks the sack up."""
