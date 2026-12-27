@@ -68,6 +68,7 @@ class Bot:
         self.explore_to = None          # (cell, tick) of the walk the party was sent on
         self.visited = set()            # explore targets already given
         self.last_use = -999
+        self.commit = {}                # (unit id, unit id) of a bring-two-others goal -> the id of the unit the party walks to now
         self.autos = set()              # units whose attack spell the bot selected (Ctrl+A): done once, the command toggles
         self.reserved = {}              # cell -> tick: a sack the party dropped to hand it to another hero; the loot rule leaves it
         self.engaged = {}               # foe id -> (tick, hit points) when the party began on it: a foe that loses nothing in FUTILE ticks cannot be reached
@@ -238,8 +239,8 @@ class Bot:
         known, best = spells.known_mask(u), None
         for n in range(1, 30):
             sp = world.spell_table.get(n) if known >> n & 1 else None
-            if sp is not None and sp.targets_unit and sp.has_damage and sp.mana_cost * 6 <= u.mana_max:
-                score = sp.damage_min + sp.damage_max
+            if sp is not None and sp.targets_unit and sp.defensive != 1 and sp.damage_max > 0 and sp.mana_cost * 6 <= u.mana_max:      # Heal "damages" too, it is a defensive spell
+                score = (sp.damage_min + sp.damage_max) / max(sp.mana_cost, 1)            # the most damage per mana point
                 if best is None or score > best[0]:
                     best = (score, n)
         self.autos.add(u.id)
@@ -314,8 +315,13 @@ class Bot:
                 return {"unsupported": "distance 0 does not satisfy the pair"}
             if c.unit.id in mine or c.second.id in mine:
                 far = c.second if c.unit.id in mine else c.unit
-            else:                                                # two others: walk to the one farther from the party (a unit that follows the hero when met, map 30, comes along)
-                far = max((c.unit, c.second), key=lambda m: (min(cheb(m.x, m.y, u.x, u.y) for u in party), m.id))
+            else:                                                # two others: walk to the one farther from the party, then to the other (a unit that follows the hero when met comes along, map 30)
+                key = (c.unit.id, c.second.id)
+                dist = lambda m: min(cheb(m.x, m.y, u.x, u.y) for u in party)
+                far = next((m for m in (c.unit, c.second) if m.id == self.commit.get(key)), None) or max((c.unit, c.second), key=lambda m: (dist(m), m.id))
+                if dist(far) <= 3:                               # met: now the other one
+                    far = c.second if far is c.unit else c.unit
+                self.commit[key] = far.id
             return {"cell": (far.x, far.y), "ok": max(ok, 1)}
         if k == "carry_item":
             return self.plan_item(world, g, party)

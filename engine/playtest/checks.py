@@ -23,6 +23,7 @@ QUIRKS = {}
 # walks one cell in the facing direction.  So after a teleport the first step records a target cell far from its start, which `World.check_consistency` reports as "step ... is not one
 # cell".  The engine does what the exe does (simulation.md 11.2c); the check excepts a unit that jumped more than JUMP cells between two checks until its step has ended.
 JUMP = 3
+JUMP_KEEP = 4096
 STEP_FINDING = re.compile(r"unit (0x[0-9a-f]+): step .* is not one cell")
 
 
@@ -82,7 +83,7 @@ class Checks:
         self._explored = self._explored_count(world)
         self.goals = 0
         self._cells = {}                    # unit id -> its cell at the last check
-        self._jumped = set()                # ids of the units teleported since their last step ended
+        self._jumped = {}                   # unit id -> [tick of the jump, a step seen since]: the units teleported since their last step ended
 
     # --- progress and stuck ------------------------------------------------------------------------------------------------------------------------
 
@@ -114,13 +115,18 @@ class Checks:
     # --- invariants --------------------------------------------------------------------------------------------------------------------------------
 
     def _jumps(self, world):
-        """Teleports show as a jump of more than `JUMP` cells between two checks (a walker does not cover them in 16 ticks)."""
+        """Teleports show as a jump of more than `JUMP` cells between two checks (a walker does not cover them in 16 ticks).  The flag stays until a step has been seen to end (the stale
+        hop list is used at the next step start, which may be much later) or `JUMP_KEEP` ticks have passed."""
         for u in world.units.values():
             was = self._cells.get(u.id)
             if was is not None and max(abs(u.x - was[0]), abs(u.y - was[1])) > JUMP:
-                self._jumped.add(u.id)
-            if u.mover.step_target is None and (u.x, u.y) == was:
-                self._jumped.discard(u.id)
+                self._jumped[u.id] = [world.tick, False]
+            f = self._jumped.get(u.id)
+            if f is not None:
+                if u.mover.step_target is not None:
+                    f[1] = True
+                elif f[1] or world.tick - f[0] > JUMP_KEEP:
+                    del self._jumped[u.id]
             self._cells[u.id] = (u.x, u.y)
 
     def run(self, world):
@@ -175,6 +181,7 @@ class Fork:
         data = missionsave.world_to_save(world).pack()
         self.world = missionsave.world_from_save(data, world.assets).world
         self.sim = make_sim(self.world)
+        self.world.hp_floor = world.hp_floor
         self.left, self.start = ticks, world.tick
 
     def step(self, commands):

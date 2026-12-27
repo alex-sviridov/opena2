@@ -734,6 +734,7 @@ class World:
         self.fight_log = []         # Damage / Died entries (sim/combat.py), drained by the UI, not part of the dump
         self.item_table = None      # allods2.formats.itemdefs.ItemTable (from_map); combat stats read it
         self.spell_table = None     # allods2.formats.spelldefs.SpellTable (from_map); the cast code reads it
+        self.hp_floor = 0           # playtest `--immortal` (engine/playtest): the least maximum HP of the human player's heroes after a recompute; 0 = off.  Not dumped, not a rule of the game
         self.assets = None          # the AssetCache of from_map: units created at run time (Summon, Control Spirit) are built from its tables
         self.carriers = []          # Carrier, in creation order (sim/spells.py); part of dump() only while non-empty
         self._next_carrier = 1

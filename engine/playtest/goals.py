@@ -77,6 +77,24 @@ def protected(script):
     return out
 
 
+def watched(script):
+    """Every unit a defeat trigger (instant 5) watches through check 1 (the members of a group: map 71 "Ensure sq 1"), check 5 (a unit) or check 8 (all the units of a player: map 31 "Is hostages alive ?"): `(units, player ids)`, what
+    `--immortal` keeps alive.  `protected` is the oracle's narrower list (units only): its results must not move."""
+    slots, out, players = slot_checks(script), [], set()
+    for t in script.triggers:
+        if any(0 <= i < len(script.instants) and script.instants[i].type == 5 for i in t.instants):
+            for pair in t.pairs:
+                for s in pair[:2]:
+                    c = slots.get(s)
+                    if c is not None and c.type == 5:
+                        out.append(c.unit)
+                    elif c is not None and c.type == 1 and c.group is not None:
+                        out += [m for m, _ in c.group.members]
+                    elif c is not None and c.type == 8 and c.player is not None:
+                        players.add(c.player.id)                    # "How many hostages left" (map 31): every unit of that player
+    return out, players
+
+
 def is_win(script, t):
     return any(0 <= i < len(script.instants) and script.instants[i].type == 4 for i in t.instants)
 
