@@ -234,7 +234,7 @@ A radio group is one widget (one text for its three rows). The hook ignores the 
 | Inn | `0x4ae232`, `0x495bfd` | [town-inn 3f](town-inn.md) |
 | Shop | | [shop-tooltips-rea](shop-tooltips-rea.md) |
 
-None: main menu, hall of fame, credits, the cut-scene list, the text windows and the Yes / No question. The open "tips" window is a child above its panel without a text of its own, so the panel is silent under it. The hero statistics rows (the info panel in text mode, in mission, shop and inn, and the inn's left sheet) have the texts of [ui-layout 11.1b](ui-layout.md). Not built: the award cells of the inn's centre panel (`0x4995da`). Tests `tests/test_engine_shell_tips.py`.
+None: main menu, hall of fame, credits, the cut-scene list, the text windows and the Yes / No question. The open "tips" window is a child above its panel without a text of its own, so the panel is silent under it. The hero statistics rows (the info panel in text mode, in mission, shop and inn, and the inn's left sheet) have the texts of [ui-layout 11.1b](ui-layout.md). The inn's centre panel answers only over the reward cells of a network game (`0x4995da`, unreachable in the campaign: [town-inn 3f](town-inn.md)). Tests `tests/test_engine_shell_tips.py`.
 
 **Game speed** (`0x48bfaa`, jump table `0x48c0be`): 0..8, default 4; ticks per second `{8, 10, 12, 14, 16, 20, 24, 28, 32}`, period `1000 / rate` integer ms `{125, 100, 83, 71, 62, 50, 41, 35, 31}` (the table of
 [simulation](simulation.md) section 2); the change re-bases the tick clock.
