@@ -529,3 +529,27 @@ def test_an_undressed_hero_stays_undressed_after_a_load_through_the_stream():
     gear.recompute(w, h)
     v = M.world_from_save(without_blob(M.world_to_save(w)), a).world.units[h.id]
     assert len(v.equipment) == gear.SLOT_COUNT and not gear.slots_of(v) and not v.pack
+
+
+@needs_data
+def test_a_unit_gone_for_good_that_the_script_names_still_counts_as_dead_after_a_reload():
+    """A creature removed from every list (no corpse left) stays what the script's checks hold: a dead unit (check 6 reads 0xff, check 5 reads 0).  The compile of
+    a load resolves units from the lists only, so the reloaded script lost them (playtest, map 20: the fork's check values differed 64 ticks after the save)."""
+    from engine import objective as O
+    from engine.session import build_game
+    w, a = build_game("20", seed=3, vision=True)
+    sc = w.script
+    named = [x for c in sc.checks if c.type in (5, 6) for x in (c.unit, getattr(c, "second", None)) if x is not None and x.owner != 1]
+    assert named, "map 20 has no such check"
+    victim = named[0]
+    victim.hp, victim.state = -10001, W.DEAD
+    w.remove_unit(victim.id)
+    w.corpses.pop(victim.id, None)
+    assert victim.id not in w.units and victim.id not in w.corpses
+    sim = make_sim(w)
+    run(sim, {}, 40)
+    lm, _ = reload(w, a)
+    sim2 = make_sim(lm.world)
+    run(sim, {}, 80)
+    run(sim2, {}, 80)
+    assert lm.world.script.values == w.script.values and lm.world.dump_hash() == w.dump_hash()

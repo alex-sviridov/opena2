@@ -217,6 +217,7 @@ def capture(world):
     if sc is not None:
         out["script"] = {k: e.enc(getattr(sc, k)) for k in SCRIPT_STATE}
         out["tgroups"] = [[[m.uid, og] for m, og in g.members] for g in _trigger_groups(sc)]
+        out["gone"] = e.enc({u.id: u for u in _script_units(world)})
     return out
 
 
@@ -229,6 +230,22 @@ def _trigger_groups(script):
                 seen.add(id(g))
                 out.append(g)
     return out
+
+
+def _script_units(world):
+    """The creatures the compiled script holds that no list of the world holds any more (removed at the end of their death, nothing left): checks and instants
+    keep reading them as dead units (check 5 reads 0, check 6 reads 0xff).  The load's compile resolves units from the lists only, so they ride in the blob."""
+    sc = world.script
+    held = {}
+    for rec in list(sc.checks) + list(sc.instants):
+        for u in (getattr(rec, "unit", None), getattr(rec, "second", None)):
+            if hasattr(u, "hp") and hasattr(u, "uid"):
+                held[u.id] = u
+    for g in _trigger_groups(sc):
+        for u, _ in g.members:
+            held[u.id] = u
+    here = set(world.units) | set(world.corpses) | set(sc.phased)
+    return [u for i, u in held.items() if i not in here]
 
 
 def blob_bytes(world):
@@ -277,7 +294,8 @@ def restore_script(world, m, d, dec, assets):
     from engine.sim import triggers
     if "script" not in d:
         return None
-    extra = [u for u in world.corpses.values()] + list(dec.dec(d["script"]["phased"]).values())
+    gone = list(dec.dec(d["gone"]).values()) if "gone" in d else []     # held by the script, in no list (`_script_units`)
+    extra = [u for u in world.corpses.values()] + list(dec.dec(d["script"]["phased"]).values()) + gone
     keep = dict(world.units)
     for u in sorted(extra, key=lambda x: x.seq):        # every creature is in its list at the exe's recompile, the dead and the phased-out included
         world.units.setdefault(u.id, u)
@@ -293,7 +311,7 @@ def restore_script(world, m, d, dec, assets):
     for k, v in d["script"].items():
         setattr(world.script, k, dec.dec(v))
     for g, saved in zip(_trigger_groups(world.script), d.get("tgroups", [])):
-        by_uid = {u.uid: u for u in list(world.units.values()) + list(world.corpses.values()) + list(world.script.phased.values())}
+        by_uid = {u.uid: u for u in list(world.units.values()) + list(world.corpses.values()) + list(world.script.phased.values()) + gone}
         g.members = [(by_uid[uid], og) for uid, og in saved if uid in by_uid]
     return world.script
 
