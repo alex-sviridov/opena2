@@ -225,7 +225,7 @@ def recompute(world, u, load_only=False):
         u.gear_speed = cs.human_speed(st, u.stats, u.type_id)
     if u.skills:
         u.hp_max, u.mana_max = vitals(world, u, st)
-        if world.hp_floor and u.owner == 1:             # `--immortal`: a level-up must not shrink the pool back to the real maximum within the step
+        if getattr(world, "hp_floor", 0) and u.owner == 1:             # `--immortal`: a level-up must not shrink the pool back to the real maximum within the step
             u.hp_max = max(u.hp_max, world.hp_floor)
     u.hp = min(u.hp, u.hp_max)
     u.mana = max(0, min(u.mana, u.mana_max))
