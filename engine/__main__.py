@@ -384,13 +384,11 @@ def playtest_cmd(a, parser):
         print("  [%d/%d] map %-4s seed %d %-6s tick %-6d %5.1f s %s" % (len(done), len(jobs), r.map, r.seed, r.outcome, r.tick, r.seconds,
                                                                    "; ".join(sorted({n for n, _, _ in r.findings}))[:100]), flush=True)
     results = runner.run_many(jobs, a.jobs, a.timeout, progress, ticks=a.ticks, player="monkey", immortal=a.immortal, out=os.path.join(out, "sessions"), install=a.install)
-    for r in results:
-        if r.session and r.outcome in runner.KEPT:
-            r.replay = runner.verify(r.session, a.install)
     text = runner.table(results)
     bad = [r for r in results if r.session]
     if bad:
-        text += "\n\nreplay of the kept sessions:\n" + "\n".join("  %s: %s" % (r.session, r.replay) for r in bad)
+        bad_replays = [r for r in bad if not r.replay.startswith("ok")]
+        text += "\n\nreplay --verify of the %d kept sessions: %d reproduce the run%s" % (len(bad), len(bad) - len(bad_replays), "".join("\n  %s: %s" % (r.session, r.replay) for r in bad_replays))
     with open(os.path.join(out, "table.txt"), "w", encoding="utf-8") as f:
         f.write(text + "\n")
     runner.write_csv(os.path.join(out, "results.csv"), results)

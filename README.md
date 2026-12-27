@@ -30,7 +30,21 @@ Put the GOG install at `samples/allods2_en_gog/` or point `ALLODS2_INSTALL` at i
 
 `play` records the session (seed, your commands, final world hash, a log with any crash traceback) in
 `~/.allods2/sessions/`; `replay` runs it again without a window and checks that the world ends in the same state.
+A mission resumed from a save keeps the world it started from (`start.sav`), so its session replays too.
 Controls and what is built: [docs/prototype.md](docs/prototype.md).
+
+## Automated playtests
+
+```sh
+.venv/bin/python -m engine playtest --monkey --immortal --seeds 4 --ticks 30000     # all campaign maps
+.venv/bin/python -m engine playtest --monkey --maps 32,50 --seeds 8 --jobs 4 --out out/pt
+```
+
+Plays the maps by commands alone (fog, AI and script on, as `play`): `--monkey` sends seeded random valid commands of every class but the cheat commands,
+`--immortal` refills the party to full HP every tick (separates a lost fight from an impossible mission), runs go in `--jobs` processes with a `--timeout`.
+Output in `out/playtest/<time>/`: `table.txt` (won / lost / stuck / crash / broken per map, equal failures as one line with a count), `results.csv` and a session
+per failure (`sessions/<map>-<seed>/`), which `python -m engine replay DIR --verify` reproduces and names the first differing interval of when it does not.
+The bot that plays for the goal is step 2 of [the design](docs/superpowers/specs/2026-12-27-playtest-automation-design.md).
 
 ## Quirks kept from the original
 

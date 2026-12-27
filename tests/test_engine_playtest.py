@@ -133,7 +133,7 @@ def test_the_table_counts_outcomes_and_joins_equal_failures():
     assert "   2 x KeyError at engine/x.py:3 in f" in text and "map 32 seed 2 tick 40" in text
     row = next(line for line in text.splitlines() if line.startswith("50"))
     assert row.split()[1:7] == [".", ".", "1", "1", ".", "."]            # won, lost, stuck, crash, broken, hang
-    assert "/s/50-2" in text.split("stuck / hang sessions:")[1]
+    assert "/s/50-2" in text.split("stuck / hang runs kept")[1]
 
 
 def test_playtest_needs_a_player():
@@ -165,3 +165,16 @@ def test_a_crash_in_a_step_leaves_a_session_that_crashes_again(tmp_path, monkeyp
     r = runner.run_one("32", 1, ticks=2000, out=str(tmp_path))
     assert r.outcome == "crash" and r.tick == 300 and r.findings[0][0].startswith("KeyError at tests/test_engine_playtest.py:") and r.session
     assert runner.verify(r.session).startswith("ok (crashes again: KeyError")
+
+
+@needs_data
+def test_the_monkey_only_reads_the_world():
+    """Everything the monkey changes must be a command of the session: a lazy edit in the player (the loadout built when it picks an item move) made the replay of
+    a kept session part from the run at the first hash mark."""
+    w, _ = session.build_game("32", seed=1, vision=True)
+    before = w.dump_hash()
+    m = Monkey(7)
+    n = 0
+    for w.tick in range(0, 4000):
+        n += len(m.commands(w))
+    assert n > 200 and w.dump_hash() == before

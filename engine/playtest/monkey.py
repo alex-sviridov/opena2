@@ -133,14 +133,11 @@ class Monkey:
         if not heroes:
             return None
         u = self.rng.choice(heroes)
-        gear.ensure_loadout(world, u)
-        r = self.rng
+        r = self.rng                                        # reads only: `move_item` builds the loadout itself (a lazy edit here would not be in the session)
         src = r.choice((gear.KIND_SLOT, gear.KIND_PACK, gear.KIND_PACK, gear.KIND_GROUND))
         dst = r.choice((gear.KIND_SLOT, gear.KIND_PACK, gear.KIND_GROUND))
         if src == gear.KIND_SLOT:
-            full = [i for i, it in enumerate(u.equipment) if it is not None and getattr(it, "code", 0)]
-            if not full:
-                return None
+            full = [i for i, it in enumerate(u.equipment) if getattr(it, "code", 0)] or list(range(gear.SLOT_COUNT))      # no loadout built yet: any slot
             si = r.choice(full)
         elif src == gear.KIND_PACK:
             if not u.pack:

@@ -170,6 +170,17 @@ min/max height, because a cell can draw anywhere in
 `python -m engine [shell] [--size WxH] [--speed N] [--start menu] [audio flags]` (no subcommand) starts the shell: logos (placeholders), main menu, new game, options, quit ([shell.md](shell.md));
 `python -m engine play MAP` still jumps straight into a map (debug, J4 session files).
 
+`python -m engine playtest [--maps 32,50] [--seeds N] --monkey [--immortal] [--ticks N] [--jobs N] [--timeout S] [--out DIR]` plays the campaign maps without a person
+(`engine/playtest/`, no pygame; [design](../superpowers/specs/2026-12-27-playtest-automation-design.md)): a *player* is any object with `commands(world) -> list`
+(`monkey.Monkey` now, the bot in step 2); `runner.run_one` builds the map as `play` does (fog, AI, script), steps it, runs `checks.Checks` every 16 ticks
+(bounds of HP / mana / gold / cells, `World.check_consistency`, one owner per item object, the ERROR lines of the `engine` logger, stuck = 3 game minutes
+without a kill, a new explored cell or a goal) and every 4096 ticks forks the world through save / load and plays both 64 ticks (`checks.Fork`: equal hashes);
+the outcome is won / lost / stuck / crash / broken / hang / ticks. `run_many` runs one process per run with a time limit. A crashed, broken, stuck or hung run keeps
+its session (`engine/session.py`): `session.json` with the commands and a hash mark every 1024 ticks, `final.json`, `engine.log`, and for a mission resumed from a
+save also `start.sav` (the live world at the session start, RNG and tick included; `replay` starts from it and the commands keep their absolute ticks);
+`replay --verify` names the interval of the first mark that differs. `--immortal` is recorded in the session (`immortal_system` is appended on replay).
+A mark costs one `World.dump_hash` (3-17 ms on the campaign maps), so only headless runs take them; `play` writes the final hash alone.
+
 `python -m engine run MAP [--x PX --y PX] [--speed 0..8] [--size 640x480|800x600|1024x768] [--install DIR]`
 (always the original interface, default 640x480) and `python -m engine screenshot MAP X Y DEST.png [--tick N]
 [--size WxH] [--interface [--select UID,...]] [--install DIR]` (SDL dummy driver, no window; `--interface`

@@ -130,6 +130,7 @@ def run_one(name, seed, ticks=DEFAULT_TICKS, player="monkey", immortal=False, ou
     if directory and os.path.isdir(directory):
         if res.outcome in KEPT or keep:
             res.session = directory
+            res.replay = verify(directory, install)            # in the worker: the replays of many failed runs go in parallel
         else:
             shutil.rmtree(directory, ignore_errors=True)
     return res
@@ -225,7 +226,7 @@ def table(results):
             lines.append("       first: map %s seed %d tick %d: %s%s" % (r.map, r.seed, t, d[:160], "  [%s]" % r.session if r.session else ""))
     stuck = [r for r in results if r.outcome in ("stuck", "hang") and r.session]
     if stuck:
-        lines += ["", "stuck / hang sessions:"] + ["  map %s seed %d tick %d  %s" % (r.map, r.seed, r.tick, r.session) for r in stuck]
+        lines += ["", "%d stuck / hang runs kept (sessions/<map>-<seed>); the first ones:" % len(stuck)] + ["  map %s seed %d tick %d  %s" % (r.map, r.seed, r.tick, r.session) for r in stuck[:8]]
     return "\n".join(lines)
 
 
