@@ -13,7 +13,7 @@ Rules, per unit, first match wins, every `PERIOD` ticks (design 2):
   4. go to the goal together (`Goal.kind`: kill, reach, bring, take a sack, carry an item, use a switch, heal a hurt unit; a foreign unit that is to reach a place and that nothing moves is met first);
      a goal that needs an item follows the triggers
      that give it (`goals.givers`), hands it from hero to hero by drop and pick-up, and looks round when nothing is known; while others fight the party waits.
-  5. explore when the goal does not come closer (`STALL` ticks, the time of a fight not counted): the border of the explored area, nearest first, leaning towards the goal and towards unexplored stretches.
+  5. explore when the goal does not come closer (`STALL` ticks, the time of a fight that hurts its foe not counted): the border of the explored area, nearest first, leaning towards the goal and towards unexplored stretches.
 A goal kind the bot has no orders for ends the run as `stuck` and names the check (`Bot.stuck`).  The dice (`self.rng`) are the bot's own; no rule rolls them yet."""
 
 import random
@@ -84,6 +84,7 @@ class Bot:
         self.visited = set()            # explore targets already given
         self.last_use = -999
         self.commit = {}                # (unit id, unit id) of a bring-two-others goal -> the id of the unit the party walks to now
+        self.hurt = False               # a foe was hurt deeper than ever before this decision (progress of a fight: the stall clock waits)
         self.fighting = False           # a fight is on this decision: the units that are not in it wait for it (go together)
         self.spell = {}                 # unit id -> the spell the bot commanded as its attack spell
         self.autos = {}                 # unit id -> the foe id its attack spell was chosen for (Ctrl+A sets it; None = no target yet)
@@ -152,14 +153,14 @@ class Bot:
             self.home = (party[0].x, party[0].y)
         free = {u.id: u for u in party}
         foes = self.foes(world)
-        self.fighting = False
+        self.fighting = self.hurt = False
         out = []
         for rule in (self.rule_heal, self.rule_fight, self.rule_loot, self.rule_goal):
             out += rule(world, party, free, foes)
             if not free:
                 break
-        if self.fighting and self.best is not None:             # the time of a fight is not a stall of the walk: STALL counts from the first quiet decision (a party that met a monster every 200 ticks explored for ever, maps 100 / 103)
-            self.best = (self.best[0], world.tick)
+        if self.hurt and self.best is not None:                 # a fight that hurts its foe is not a stall of the walk: STALL counts from the first decision without a blow that went deeper than ever (a party that met a monster every 200 ticks
+            self.best = (self.best[0], world.tick)              # explored for ever, maps 100 / 103); a fight that hurts nothing (an immortal wall, map 71) does not hold the clock, the walk explores on
         return out
 
     # --- 1. heal or retreat -----------------------------------------------------------------------------------------------------------------------
@@ -237,6 +238,7 @@ class Bot:
             low = self.lows.get(f.id)
             if low is not None and f.hp < low:
                 self.goal_events += 1
+                self.hurt = True
             self.lows[f.id] = f.hp if low is None else min(low, f.hp)
         for f in foes:                                      # a foe the party fought for a long time without hurting it is out of reach (a wall, water): leave it
             t0, hp0 = self.engaged.get(f.id, (None, 0))

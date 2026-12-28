@@ -164,15 +164,18 @@ def test_a_foreign_unit_that_nothing_moves_and_that_does_not_follow_is_met_first
     assert bot.plan(w, goal, bot.party(w))["cell"] == (22, 40)
 
 
-def test_the_time_of_a_fight_is_not_a_stall_of_the_walk():
-    """The stall clock (`best`) restarts at every decision that fights: a party that met a monster every 200 ticks used to explore for ever (maps 100 / 103)."""
+def test_the_time_of_a_fight_that_hurts_its_foe_is_not_a_stall_of_the_walk():
+    """The stall clock (`best`) restarts at every decision in which a foe went down to a new low: a party that met a monster every 200 ticks used to explore for ever (maps 100 / 103);
+    a fight that hurts nothing (the immortal wall of squirrels, map 71) does not hold it."""
     w, sim, h, a, b = setup(script([WIN], KILL_A, [trig(((1, 2),), [1])]))
-    w.units[a.id].x, w.units[a.id].y = h.x + 2, h.y                 # a foe in reach
     bot = Bot(1)
     bot.best = (5, 0)
-    run(sim, 8)
+    bot.lows[a.id] = a.hp                                          # the foe was seen at this health before
     bot.commands(w)
-    assert bot.fighting and bot.best == (5, w.tick)
+    assert bot.fighting and not bot.hurt and bot.best == (5, 0)    # in reach, nothing lost: the clock runs
+    a.hp -= 3
+    bot.commands(w)
+    assert bot.hurt and bot.best == (5, w.tick)                    # hurt deeper than ever: the clock restarts
 
 
 @needs_data
