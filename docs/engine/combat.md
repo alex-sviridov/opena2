@@ -254,6 +254,8 @@ resistance. Hit when `53 + roll > 70` i.e. `roll >= 18`: 83 of 201 rolls = **41.
 it). Raw `8 + rand(0..8)` = 8..16, minus 10 -> -2..6, clamped at 0, then `trunc(x * 0.7 + 0.75)`: x = 1..6 gives 1, 2, 2, 3, 4, 4. Damage per hit
 is therefore one of 0, 0, 0, 1, 2, 2, 3, 4, 4 (equally likely, `rand(8)` has 9 values): **0..4, 1/3 of the hits do nothing**.
 
+**C. The fresh party against the goal ogres of map 103 (`Ogre.4`, CONFIRMED rules of 5.2 and 12.5, numbers measured in the engine, design 11).** `Ogre.4`: 819 HP, regeneration p5 = 109, `D = 280`, `Ab = 22`, bludgeon / shooting 20 %, fire / air protection 50. The fighter (`T = 78`, 12..19) can hit only by the 90 rule (`roll >= 90`: 11 of 201 rolls, 5.5 %) and loses 22 to absorption: always 0. The second fighter (`T = 97`, 20..35) hits the same 5.5 % for 0..13 (mean 5.7): 0.3 per swing. The mage's Fire Arrow (a spell, no to-hit roll, no absorption) does 17 on average and a cast takes 18 ticks (26 casts, 449 damage in 1000 ticks of seed 5). Regeneration `FUN_0050fc5a` (`0x50fcba`-`0x50fd98`): `819 * 2 * 100 / 109 = 1502` hundredths = **15 HP per 64 ticks** while the ogre swings (k = 1; the swing writes `+0x138` into the future), **45** after 80 ticks without a step or a blow; a fight is no condition. So the mage out-damages the regeneration (0.94 against 0.23 HP per tick) only while it casts: two `Succubus.4` (flyers, level 158) keep it under Stone Curse (state `0x1b`) for 36-88 % of the ticks (design 11).
+
 ### 5.4 Hits on structures (`FUN_00516ea0` + `FUN_005201b2`, CONFIRMED; engine `combat.resolve_structure_attack`, `structure_damage`)
 
 Gate: target and attacker exist, attacker HP `+0x94 > 0`, owner `+0x14 != 0`, `attack_gap(attacker, structure) <= range` (`+0x12c`). Then
