@@ -8,12 +8,13 @@ Rules, per unit, first match wins, every `PERIOD` ticks (design 2):
   1. heal or retreat: a hero below `LOW` of its hit points drinks a healing potion, a healer of the party casts Heal on it, a unit below `FLEE` with a foe near
      (and friends to cover it) walks back to where the party started; a quiet party rests while a hero is below `REST`.
   2. fight: the visible foes at war with the party within `FIGHT` cells of a unit that the attack matrix lets it hit (a mage selects its best damage spell once, Ctrl+A,
-     so it can reach flyers); one target for the group, the nearest; a foe that loses nothing for `FUTILE` ticks is left alone; a frail unit stays out of the melee.
+     so it can reach flyers); one target for the group, the nearest; a foe that loses nothing for `FUTILE` ticks (a loss since the last decision counts, whatever it regenerates) is left alone; a frail unit stays out of the melee.
   3. loot: a hero picks up an explored sack within `LOOT` cells when no foe is near.
   4. go to the goal together (`Goal.kind`: kill, reach, bring, take a sack, carry an item, use a switch, heal a hurt unit; a foreign unit that is to reach a place and that nothing moves is met first);
      a goal that needs an item follows the triggers
-     that give it (`goals.givers`), hands it from hero to hero by drop and pick-up, and looks round when nothing is known; while others fight the party waits.
-  5. explore when the goal does not come closer (`STALL` ticks, the time of a fight that hurts its foe not counted): the border of the explored area, nearest first, leaning towards the goal and towards unexplored stretches.
+     that give it (`goals.givers`), hands it from hero to hero by drop and pick-up (an idle hero on the sack's cell steps aside for the carrier), and looks round when nothing is known; while others fight the party waits.
+  5. explore when the goal does not come closer (`STALL` ticks, the time of a fight that hurts its foe not counted): the border of the explored area, nearest first, leaning towards the goal and towards unexplored stretches;
+     when an exploring walk is over the record of the closest approach is dropped and the walk to the goal is timed afresh.
 A goal kind the bot has no orders for ends the run as `stuck` and names the check (`Bot.stuck`).  The dice (`self.rng`) are the bot's own; no rule rolls them yet."""
 
 import random
@@ -91,6 +92,7 @@ class Bot:
         self.reserved = {}              # cell -> tick: a sack the party dropped to hand it to another hero; the loot rule leaves it
         self.engaged = {}               # foe id -> (tick, hit points) when the party began on it: a foe that loses nothing in FUTILE ticks cannot be reached
         self.lows = {}                  # foe id -> the lowest hit points it was seen with
+        self.last_hp = {}               # foe id -> its hit points at the previous decision: a foe that loses points between two decisions is being hurt, whatever it regenerates (map 103: the goal ogre heals 15 points per 64 ticks, the mage's fire arrow does 17)
         self.ignore = {}                # foe id -> tick until which it is left alone
         self._route = None              # (goal cell, tick, route length) of the last `remaining`
         self._chain, self._chain_said = [], ()       # the `via` steps of this decision, and of the last one the log named
@@ -234,15 +236,19 @@ class Bot:
         for u in party:
             if u.mode_attack and u.target is not None:
                 targeted[u.target] = targeted.get(u.target, 0) + 1
-        for f in foes:                                      # a foe that is hurt deeper than ever before is progress for the stuck detector (a slow fight is not a stall)
-            low = self.lows.get(f.id)
-            if low is not None and f.hp < low:
+        lost = set()
+        for f in foes:                                      # a foe that is hurt (deeper than ever before, or less than at the last decision) is progress for the stuck detector (a slow fight is not a stall)
+            low, last = self.lows.get(f.id), self.last_hp.get(f.id)
+            if last is not None and f.hp < last:
+                lost.add(f.id)
+            if low is not None and f.hp < low or f.id in lost:
                 self.goal_events += 1
                 self.hurt = True
             self.lows[f.id] = f.hp if low is None else min(low, f.hp)
+            self.last_hp[f.id] = f.hp
         for f in foes:                                      # a foe the party fought for a long time without hurting it is out of reach (a wall, water): leave it
             t0, hp0 = self.engaged.get(f.id, (None, 0))
-            if f.hp < hp0 or t0 is None:
+            if f.hp < hp0 or t0 is None or f.id in lost:
                 self.engaged[f.id] = (world.tick, f.hp)
             elif world.tick - t0 >= FUTILE and any(u.target == f.id or self.issued.get(u.id, (0,))[0] == ("attack", f.id) for u in party):
                 self.ignore[f.id] = world.tick + IGNORE
@@ -517,6 +523,20 @@ class Bot:
             self.errand = (p["carrier"].id, world.tick)                  # the unit that has to fetch the item: the fight rule leaves it to the errand unless a foe is close
         if self.tries.get(cell, 0) >= TRIES and world.tick - self.tried.get(cell, 0) >= RETRY:      # the sack of a goal is tried again after a while (a unit standing on the cell blocked the first tries)
             self.tries[cell] = 0
+        if "pickup" in p and hero is not None:                   # a unit of the party that stands on the sack's cell (the hero that dropped the item there) keeps the carrier off it for ever: it steps aside
+            taken, aside = set(), []
+            for u in units:
+                if u is not hero and (u.x, u.y) == tuple(cell) and u.id in free and not self.busy(u) and u.order != gear.PICK_ORDER:      # an idle one: the unit that takes the sack itself (the loot rule) stays
+                    c = self.aside(world, cell, taken)
+                    if c is not None and not self.recent(world, u, ("move", c)):
+                        taken.add(c)
+                        aside.append((u, c))
+            if aside:
+                for u, c in aside:
+                    free.pop(u.id)
+                    self.give(world, [u], ("move", c))
+                    self.say(world, "goal", "unit %#x steps off the sack's cell to %s" % (u.id, c))
+                return [C.MoveUnits(self.pid, (u.id,), c) for u, c in aside]
         if "pickup" in p and hero is not None and hero.id in free and not self.busy(hero) and world.items_at(*cell) and self.tries.get(cell, 0) < TRIES \
                 and not self.recent(world, hero, ("pickup", cell)):          # the order starts at the next group pass: not counted twice before it has begun
             self.tries[cell] = self.tries.get(cell, 0) + 1
@@ -539,6 +559,9 @@ class Bot:
             units = [u for u in units if u is hero or cheb(u.x, u.y, hero.x, hero.y) > 6]
             if not units:
                 return out
+        if self.explore_to is not None and world.tick - self.explore_to[1] >= ORDER_AGE and (world.tick - self.explore_to[1] >= EXPLORE_MAX or not any(self.busy(u) for u in units)):
+            self.explore_to = self.best = None              # the walk is over: the closest approach of an earlier visit (route 4 of map 42, a long way back) can no longer be beaten from here and
+                                                            # would send the party exploring for ever, so the walk to the goal is timed afresh from where the party stands
         far = self.remaining(world, party, cell)
         near = min(cheb(u.x, u.y, *cell) for u in party)
         if self.best is None or far <= self.best_route - ROUTE_GAIN or near < self.best_near:      # closer in a straight line, or clearly closer by the route (a winding way)
@@ -560,6 +583,20 @@ class Bot:
         for u in go:
             free.pop(u.id)
         return out
+
+    @staticmethod
+    def aside(world, cell, taken=()):
+        """The nearest free walkable cell 2 or 3 cells from `cell` (not one of `taken`, no live unit on it); None when there is none."""
+        walk = world.walkable(1)
+        h, w = walk.shape
+        busy = {(u.x, u.y) for u in world.units.values() if u.hp > 0}
+        for r in (2, 3):
+            for dy in range(-r, r + 1):
+                for dx in range(-r, r + 1):
+                    c = (cell[0] + dx, cell[1] + dy)
+                    if max(abs(dx), abs(dy)) == r and 0 <= c[0] < w and 0 <= c[1] < h and walk[c[1], c[0]] and c not in busy and c not in taken:
+                        return c
+        return None
 
     def remaining(self, world, party, cell):
         """How far the party still has to go to `cell`: the length of the static route of its nearest unit (the planner the move order uses, units ignored), so a way

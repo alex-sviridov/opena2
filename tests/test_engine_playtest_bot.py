@@ -11,7 +11,7 @@ from engine.sim import AttackUnit, MoveUnits, triggers as T
 from engine.world import DEAD
 
 from helpers import GFS, needs_data
-from test_engine_ai import run
+from test_engine_ai import hero, run
 from test_engine_triggers import const, rec, script, setup, trig
 
 WIN = rec(4, 1)                                              # instant 4: Force "Mission Complete" state
@@ -176,6 +176,50 @@ def test_the_time_of_a_fight_that_hurts_its_foe_is_not_a_stall_of_the_walk():
     a.hp -= 3
     bot.commands(w)
     assert bot.hurt and bot.best == (5, w.tick)                    # hurt deeper than ever: the clock restarts
+
+
+def test_a_foe_that_loses_points_between_two_decisions_is_being_hurt_whatever_it_regenerates():
+    """Map 103: the goal ogre heals 15 points per 64 ticks and the stoned mage's fire arrow does 17 now and then, so the ogre never went below its first deep low again: the stall clock and
+    the futility clock (`FUTILE`: the foe is left alone) took a fight that wore it down for no progress.  A loss since the last decision counts, the old low or not."""
+    w, sim, h, a, b = setup(script([WIN], KILL_A, [trig(((1, 2),), [1])]))
+    bot = Bot(1)
+    bot.best = (5, 0)
+    bot.lows[a.id] = a.hp - 10                                     # an old, deeper low: the foe has regenerated since
+    bot.commands(w)
+    assert bot.fighting and not bot.hurt and bot.best == (5, 0)    # first sight at this health: nothing lost
+    bot.engaged[a.id] = (w.tick - 100, a.hp)
+    a.hp -= 3                                                      # above the old low, below the last decision
+    bot.commands(w)
+    assert bot.hurt and bot.best == (5, w.tick) and bot.engaged[a.id] == (w.tick, a.hp)
+    a.hp += 2                                                      # regenerates between two decisions: no loss, no progress
+    bot.commands(w)
+    assert not bot.hurt
+
+
+def test_the_walk_to_the_goal_is_timed_afresh_when_an_exploring_walk_is_over():
+    """Map 42 (fitted party): the party reached the dragon once (route 4), went exploring, and every later decision on the way back was a stall because the old closest approach can not be beaten
+    from far away: it explored for 15,000 ticks.  When the exploring walk is over the record is dropped, the clock runs from where the party stands."""
+    w, sim, h, a, b = setup(script([WIN], KILL_A, [trig(((1, 2),), [1])]))
+    bot = Bot(1)
+    w.tick = 4000
+    bot.best, bot.best_cell, bot.best_route, bot.best_near = (2, 3000), (40, 24), 2, 2        # an earlier visit
+    bot.explore_to = ((25, 24), 3400)                                                          # the exploring walk of 600 ticks ago (EXPLORE_MAX is 480)
+    out = bot.act(w, [h], {h.id: h}, [], {"cell": (40, 24), "ok": 1})
+    assert bot.explore_to is None and bot.best[1] == 4000 and bot.best[0] > 2 and bot.best_route == bot.best[0]
+    assert out and isinstance(out[0], MoveUnits)                                                # and the walk to the goal goes on
+
+
+def test_a_unit_that_stands_on_the_sack_of_the_goal_steps_aside_for_the_carrier():
+    """Map 103 seed 1: the mage dropped the stone and stayed on its cell, the carrier stood next to it for 4,000 ticks (the cell is held), until the stuck detector."""
+    w, sim, h, a, b = setup(script([WIN], KILL_A, [trig(((1, 2),), [1])]))
+    mage = hero(w, 4, 40, 24)
+    bot = Bot(1)
+    party = [h, mage]
+    out = bot.act(w, party, {u.id: u for u in party}, [], {"cell": (40, 24), "pickup": (40, 24), "carrier": h})
+    assert len(out) == 1 and isinstance(out[0], MoveUnits) and out[0].unit_ids == (mage.id,)
+    assert max(abs(out[0].cell[0] - 40), abs(out[0].cell[1] - 24)) in (2, 3) and out[0].cell != (mage.x, mage.y)
+    assert bot.act(w, party, {u.id: u for u in party}, [], {"cell": (40, 24), "pickup": (40, 24), "carrier": h}) is not None      # not repeated at once
+    assert any("steps off the sack" in t for _, _, t in bot.log)
 
 
 @needs_data
