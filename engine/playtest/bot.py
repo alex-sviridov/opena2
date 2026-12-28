@@ -10,9 +10,10 @@ Rules, per unit, first match wins, every `PERIOD` ticks (design 2):
   2. fight: the visible foes at war with the party within `FIGHT` cells of a unit that the attack matrix lets it hit (a mage selects its best damage spell once, Ctrl+A,
      so it can reach flyers); one target for the group, the nearest; a foe that loses nothing for `FUTILE` ticks is left alone; a frail unit stays out of the melee.
   3. loot: a hero picks up an explored sack within `LOOT` cells when no foe is near.
-  4. go to the goal together (`Goal.kind`: kill, reach, bring, take a sack, carry an item, use a switch, heal a hurt unit); a goal that needs an item follows the triggers
+  4. go to the goal together (`Goal.kind`: kill, reach, bring, take a sack, carry an item, use a switch, heal a hurt unit; a foreign unit that is to reach a place and that nothing moves is met first);
+     a goal that needs an item follows the triggers
      that give it (`goals.givers`), hands it from hero to hero by drop and pick-up, and looks round when nothing is known; while others fight the party waits.
-  5. explore when the goal does not come closer (`STALL` ticks): the border of the explored area, nearest first, leaning towards the goal and towards unexplored stretches.
+  5. explore when the goal does not come closer (`STALL` ticks, the time of a fight not counted): the border of the explored area, nearest first, leaning towards the goal and towards unexplored stretches.
 A goal kind the bot has no orders for ends the run as `stuck` and names the check (`Bot.stuck`).  The dice (`self.rng`) are the bot's own; no rule rolls them yet."""
 
 import random
@@ -157,14 +158,24 @@ class Bot:
             out += rule(world, party, free, foes)
             if not free:
                 break
+        if self.fighting and self.best is not None:             # the time of a fight is not a stall of the walk: STALL counts from the first quiet decision (a party that met a monster every 200 ticks explored for ever, maps 100 / 103)
+            self.best = (self.best[0], world.tick)
         return out
 
     # --- 1. heal or retreat -----------------------------------------------------------------------------------------------------------------------
 
+    @staticmethod
+    def backpack(world, u):
+        """The pack a player sees in the hero's window: a hero that still has the template's strings (no explicit loadout yet) shows the template's pack with the carried items filed in
+        (`gear.template_loadout`, what the first item command makes of it; `ui/pack.py`), so an item the script gave it is at an index the item commands accept (map 103: the stone sat in `carried` only)."""
+        if u.equipment or not u.human or u.stats is None or world.item_table is None:
+            return u.pack
+        return tuple(gear.template_loadout(world, u)[1])
+
     def potion(self, world, u):
         """The pack index of the best healing potion of a hero, or None."""
         best = None
-        for i, it in enumerate(u.pack):
+        for i, it in enumerate(self.backpack(world, u)):
             r = gear.resolve(world.item_table, it)
             if r is None or r.defn.kind != SPECIAL or r.defn.subtype != gear.POTION:
                 continue
@@ -342,6 +353,8 @@ class Bot:
             via = self.script_moves(world, g, [c.unit])                 # a guide or an escort that only the script moves ("Orc to Orakul", map 103): make those triggers fire
             if via:
                 return {"via": via}
+            if not (c.unit.order in (8, 0x11) and getattr(c.unit, "leader", None) in mine):      # nothing moves it and it does not follow a hero (yet): a unit that joins the party when it is met and talked to ("Xara", map 63)
+                return {"cell": (c.unit.x, c.unit.y), "ok": 1}           # so the party goes to the unit first; once it follows a hero (or is ours) the party walks on to the cell and the unit comes along
         if k in ("reach_point", "reach_point_any", "reach_area", "reach_cell", "carry_item_to"):
             if k == "carry_item_to" and not T._has_item(c.unit, c.item):
                 return self.plan_item(world, g, party)
@@ -581,7 +594,7 @@ class Bot:
                 self.say(world, "goal", "unit %#x walks to %#x to take an item" % (taker.id, giver.id))
                 return [C.MoveUnits(self.pid, (taker.id,), (giver.x, giver.y))]
             return []
-        i = next((i for i, it in enumerate(giver.pack) if it.code & 0xFFFF == code), None)
+        i = next((i for i, it in enumerate(self.backpack(world, giver)) if it.code & 0xFFFF == code), None)
         if i is None or giver.id not in free or self.recent(world, giver, ("drop", code)):
             return []
         free.pop(giver.id)

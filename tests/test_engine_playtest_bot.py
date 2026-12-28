@@ -145,3 +145,43 @@ def test_a_unit_only_the_script_moves_is_fetched_through_the_trigger_that_moves_
     assert T.result(w) == "won" and max(abs(a.x - 22), abs(a.y - 40)) <= 3
     assert any("through trigger 1" in text for _, rule, text in bot.log), bot.log[:6]
     assert 1 in G.executed(w.script) or 2 in G.executed(w.script)
+
+
+A_NEAR_POINT = [rec(7, 1, (S.K_UNIT, 2), (S.K_X, 22), (S.K_Y, 40)), const(2, 3)]      # unit 2 within 3 of (22, 40)
+
+
+def test_a_foreign_unit_that_nothing_moves_and_that_does_not_follow_is_met_first():
+    """"Xara near her tower" (map 63): the unit joins the party only when a hero meets it and the script's talk trigger runs; the party goes to the unit, not to the cell.
+    Once it follows a hero of the party (order 0x11 or 8, leader a hero) the party walks on to the cell and the unit comes along."""
+    w, sim, h, a, b = setup(script([WIN], A_NEAR_POINT, [trig(((1, 2),), [1], ops=(5,))]))
+    run(sim, 8)
+    bot = Bot(1)
+    goal = G.next_goals(w, w.script)[1][0]
+    assert goal.kind == "reach_point"
+    plan = bot.plan(w, goal, bot.party(w))
+    assert plan == {"cell": (a.x, a.y), "ok": 1}
+    a.order, a.leader = 0x11, h.id
+    assert bot.plan(w, goal, bot.party(w))["cell"] == (22, 40)
+
+
+def test_the_time_of_a_fight_is_not_a_stall_of_the_walk():
+    """The stall clock (`best`) restarts at every decision that fights: a party that met a monster every 200 ticks used to explore for ever (maps 100 / 103)."""
+    w, sim, h, a, b = setup(script([WIN], KILL_A, [trig(((1, 2),), [1])]))
+    w.units[a.id].x, w.units[a.id].y = h.x + 2, h.y                 # a foe in reach
+    bot = Bot(1)
+    bot.best = (5, 0)
+    run(sim, 8)
+    bot.commands(w)
+    assert bot.fighting and bot.best == (5, w.tick)
+
+
+@needs_data
+def test_an_item_the_script_gave_a_hero_has_a_pack_index_for_the_hand_over():
+    """Map 103: the stone sits in `carried` of a hero that still has the template's strings (`pack` is empty); the item commands work on the template's loadout, so the bot looks the
+    item up in the pack the hero's window shows (`Bot.backpack`), else the hand-over (drop, pick up) never began and the run ended `stuck`."""
+    w, _ = session.build_game("103", GFS, seed=1, vision=True)
+    hero = next(u for u in w.units.values() if u.owner == 1 and u.stats.name == "Fighter_Hero")
+    hero.carried = hero.carried + (0xE57,)
+    assert not hero.pack and not hero.equipment
+    pack = Bot.backpack(w, hero)
+    assert [i for i, it in enumerate(pack) if it.code & 0xFFFF == 0xE57], pack
