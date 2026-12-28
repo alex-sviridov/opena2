@@ -295,11 +295,16 @@ def refresh_attack(world, u):
     u.range = attack_range(world, u)
 
 
+KEEP_ORDERS = (8, 0xA, 0x11)        # defend / patrol / follow: a mode-5 attack that lost its target ends the mode only.  CONFIRMED `0x56eab5`: brain+0xc is a creature pointer (`this` of `0x50d884` in `0x5568e4`, no id lookup), and
+                                    # a removed creature's object is never deleted (combat.md 12.6), so the exe never meets a failed lookup there; the executor of the order (`FUN_00569857` & co.) runs at the next group pass.
+                                    # The engine's id table forgets a ground corpse at stage 5, which used to end the escort's follow order for good (map 76: the druid stood still, the mission could not end)
+
+
 def attack_mode(world, u):
     """Brain mode 5 (`FUN_0056eab5`): in range -> start the swing (`FUN_0056e8c3`), else approach with the follow driver (`FUN_0056ea52`)."""
     t = find_target(world, u.target)
     if t is None:
-        if world.ai_on and (u.order == ai.GUARD_ORDER or ai.pool_driven(world, u)):
+        if world.ai_on and (u.order == ai.GUARD_ORDER or u.order in KEEP_ORDERS or ai.pool_driven(world, u)):
             u.mode_attack = False                   # a unit of a pool-driven group keeps its order; the next group pass picks a new target or the post (INFERRED)
         else:
             mv.stop_unit(world, u)                  # the id was freed (stage 5, flyer): the exe's pointer lookup fails
@@ -385,7 +390,7 @@ def resolve_attack(world, a, t, st):
     before = t.hp
     t.hp = before - res.damage                      # the exe's s16 (no wrap here: HP stays within +-32767 in play)
     if a.stats is not None:
-        t.last_attacker, t.last_spell = a.id, 0         # `0x5174ce`-`0x5174ee`: the blow's spell byte (a weapon blow: 0, INFERRED for a mage's own blow)
+        t.last_attacker, t.last_spell = a.id, st.record.elem if st.mage else 0      # `0x5174ce`-`0x5174ee` CONFIRMED: `victim+0x48` := the blow's byte `+0x15` (the element of the record, 0 without an elemental part) when the attacker is a mage (`+0x4c & 4`), else 0
     if world.ai_on:
         ai.on_hit(world, a, t)                      # FUN_0056e6b8 at the end of take_hit (docs/engine/ai.md 8)
     if before > 0 or t.hp > -10:                    # message 0x73 (C§5.1 step 5)

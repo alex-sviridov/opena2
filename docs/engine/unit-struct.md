@@ -69,7 +69,7 @@ Offsets from the constructors 0x50d493, 0x50dc2b, init 0x50e173, copy 0x50e48e (
 | +0x3c | 4 | ptr to data.bin record (params at record+8; `FUN_0041e7e0(k)`) | CONFIRMED 0x4a4b54, 0x514850 |
 | +0x40 | 4 | dword, reset 0 | UNKNOWN |
 | +0x44 | 4 | dword | UNKNOWN |
-| +0x48 | 1 | byte (0 init) | UNKNOWN |
+| +0x48 | 1 | byte (0 init) | the spell number (spell carriers `0x5174e6` ... `0x51a525`) or, for a mage's weapon blow, the blow's element of the last hit (`victim+0x40` = the hitter); read by the kill credit `FUN_00512fcb` ([progression 3](../data/progression.md)) CONFIRMED |
 | +0x49 | 1 | param (monster 31 / human 21 TokenSize) | CONFIRMED loader (0x514f37) |
 | +0x4a | 1 | param (monster 32 / human 22 MovementType); `>1` => HP set to -1000 in death (0x50f273) | CONFIRMED |
 | +0x4b | 1 | param face / palette variant (human 17, monster 30); bit 7 |= gender (0x514bdc) and `|=0x80` when item[0x12] nonzero (0x4a4be3) | CONFIRMED |

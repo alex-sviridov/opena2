@@ -356,6 +356,22 @@ def test_kill_credit_school_follows_the_killing_spell_and_the_killer_class():
     assert cases == [(True, 1, (2,)), (False, 1, ()), (False, 0, ()), (True, 1, (0,))]
 
 
+def test_a_weapon_blow_writes_the_records_element_into_the_victims_spell_byte_only_for_a_mage():
+    """`0x5174c8`-`0x5174ee` (`FUN_00516f6f`): `victim+0x48` := the blow's byte `+0x15` (the attack record's element) when the attacker is a mage (`+0x4c & 4`), else 0;
+    so a mage's elemental melee blow (a flame thrower) pays the sphere of the spell with that number, a plain one pays nothing."""
+    from engine.sim import combat
+    w = world()
+    out = []
+    for mage, elem in ((True, 0), (True, 3), (False, 3)):
+        a = hero(w, 1 + len(out), 10, 10 + 2 * len(out))
+        a.combat.mage, a.combat.record.elem = mage, elem
+        t = unit(w, 20 + len(out), 11, 10 + 2 * len(out), hp=500)
+        t.last_spell = 9
+        combat.resolve_attack(w, a, t, combat.combat_stats(w, a))
+        out.append((t.last_attacker == a.id, t.last_spell))
+    assert out == [(True, 0), (True, 3), (True, 0)]
+
+
 def test_a_unit_listed_twice_pays_its_kill_twice_and_drops_its_loot_once():
     """`World.extra_entries` (triggers.md section 8): the removal runs once per creature-list entry."""
     w = world()

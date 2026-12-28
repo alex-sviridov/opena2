@@ -93,7 +93,8 @@ and the mapping of the four cap rows to attributes are read from the code (`0x51
   `0x5d0880` 25.0, `0x5d0888` 256.0, 1.1^x at `0x5127d2`, log base 1.1 at `0x5127f2`) match `derived_vitals`. The original is like this: the foes' 500-1,200 HP against 160 HP is the game's own scale (defence and
   absorption carry the heroes).
 * Kill credit and the school (`FUN_00512fcb`, `0x512fcb`-`0x513125`): `spell = victim+0x48` (the spell number of the killing blow, written with `victim+0x40` by the spell carriers, `0x5174e6` / `0x517a21` / `0x5187e6` /
-  `0x51a525`, 0 on the melee path of a non-mage). A spell kill by a **non-mage returns at once** (no credit, no repeat-list entry, `0x512fe0`-`0x512fee`); a mage's kill pays `0.5 xp` into the **sphere of that
+  `0x51a525`; on the melee path (`0x5174c8`-`0x5174ee`, CONFIRMED) the byte is the blow's element `+0x15` (the attacker record's element, 0 without an elemental part) when the attacker is a mage, 0 for a non-mage; so a
+  mage's plain weapon blow writes 0 and an elemental one, a flame thrower, the element 1..5 that the kill credit then reads as a spell number). A spell kill by a **non-mage returns at once** (no credit, no repeat-list entry, `0x512fe0`-`0x512fee`); a mage's kill pays `0.5 xp` into the **sphere of that
   spell** (`0x513005`-`0x51301f`: spell record `+8`, the sphere); after a weapon blow the school is 0 and the mage earns nothing, the list still advances. Engine: `Unit.last_spell`, `xp.kill_credit` (the engine paid a
   mage nothing from spell kills before; fixed, `tests/test_engine_death.py`).
 

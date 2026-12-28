@@ -225,3 +225,21 @@ def test_the_player_command_0x1b_gives_the_group_the_defend_order_on_the_unit_wi
     assert (a.order, a.leader, a.follow_range) == (8, b.id, 3)
     orders.orders_system(w, [Defend(1, (a.id,), 0x7777)])   # an unknown target: nothing happens, the order stays
     assert a.order == 8 and a.leader == b.id
+
+
+def test_a_mode_5_attack_that_loses_its_target_keeps_the_follow_defend_and_patrol_order():
+    """Brain mode 5 holds a creature pointer (`0x56eab5`), the removed corpse stays valid memory: the executor of the order runs again at the next group pass.  The id table's
+    forgetting of the corpse (stage 5) must not turn the escort's order into a stand order (map 76: the druid stood still for 30,000 ticks)."""
+    for order in (0x11, 8, 0xA):
+        w, a, b, g = two(ai_on=True, lx=22)
+        a.order, a.leader = order, b.id
+        a.set_mode(attack=True)
+        a.target = 0x7777                                   # the id the world no longer knows
+        run(Simulation(w), 1)
+        assert a.order == order and not a.mode_attack and a.leader == b.id
+    w, a, b, g = two(ai_on=True, lx=22)                     # an attack order of its own still ends with the stand order
+    a.order = 3
+    a.set_mode(attack=True)
+    a.target = 0x7777
+    run(Simulation(w), 1)
+    assert a.order == 0xC and not a.mode_attack
